@@ -13,7 +13,8 @@ online-server [OPTIONS]      run a game server
   --max-rooms NUMBER      (30)
   --max-connections NUMBER  (300), and --per-address NUMBER from one address (20)
   --requests NUMBER         from one connection in a second (50)
-  --tries NUMBER            new rooms and wrong codes from one address in a minute (15)
+  --tries NUMBER            new rooms and wrong codes from one address in a minute (15),
+                            after 20 at once
   --room-memory MEGABYTES   what one room may use (1024)
   --behind-proxy          take addresses from X-Forwarded-For. Only behind a proxy!
   --origin URL            only web pages from there may connect; can be given more than once

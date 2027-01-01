@@ -24,6 +24,22 @@ fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |t| t.as_secs())
 }
 
+/// Takes this folder, and all that is in it from earlier, away from the other users of the computer.
+#[cfg(unix)]
+fn for_the_owner_alone(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let about = std::fs::symlink_metadata(path)?;
+    if about.is_dir() {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))?;
+        for entry in std::fs::read_dir(path)? {
+            for_the_owner_alone(&entry?.path())?;
+        }
+    } else if about.is_file() {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    }
+    Ok(())
+}
+
 impl Store {
     pub fn in_folder(folder: &Path) -> Result<Store, String> {
         let fail = |e: std::io::Error| format!("{}: {e}", folder.display());
@@ -31,8 +47,10 @@ impl Store {
         // The files hold what nobody may know during a game.
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o700)).map_err(fail)?;
+            for_the_owner_alone(folder).map_err(fail)?;
+            // Also what this process makes from now on.
+            // Safety: sets one number of the process and cannot fail.
+            unsafe { libc::umask(0o077) };
         }
         Ok(Store::new(Box::new(FileStorage::new(folder))))
     }

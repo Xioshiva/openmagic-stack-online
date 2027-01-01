@@ -29,6 +29,7 @@ tower-http = { version = "0.7", features = ["fs", "set-header"] }
 online-client = { path = "../client" }
 
 [target.'cfg(unix)'.dependencies]
+libc = "0.2"
 rlimit = "0.12"
 
 [target.'cfg(windows)'.dependencies]

@@ -202,6 +202,6 @@ become about eight times smaller. Browsers read them with `DecompressionStream('
 
 ## Limits
 
-50 requests a second and up to 150 at once, where `cards`, `record` and `signal` count as 5, and `deck` and `bot` as 10. Chat is six lines at once and one more every two seconds; `signal` passes on 64 KB at once and 4 KB more every second. From one address, 15 new rooms or wrong codes, tokens and keys in a minute. A client that reads nothing for 30
+50 requests a second and up to 150 at once, where `cards`, `record` and `signal` count as 5, and `deck` and `bot` as 10. Chat is six lines at once and one more every two seconds; `signal` passes on 64 KB at once and 4 KB more every second. From one address, 20 new rooms or wrong codes, tokens and keys at once, and 15 more every minute. A client that reads nothing for 30
 seconds or never answers a WebSocket ping is disconnected. Its seat stays, and `resume` gets it back. A room
 without anybody in it is closed after five minutes. If the server keeps rooms on its disk, `resume` opens it again, for 30 days.

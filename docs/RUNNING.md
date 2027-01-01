@@ -37,7 +37,9 @@ cards.example.org {
 ```
 
 Start the server with `--behind-proxy`, and leave `--listen` as it is. Only then does it believe the proxy about where players come from, which the limits per
-address need. Other proxies have to pass WebSockets on and write `X-Forwarded-For`. This is also the way to go if players want to
+address need. Other proxies have to pass WebSockets on and add the address they saw as the last entry of `X-Forwarded-For`, as nginx does with
+`$proxy_add_x_forwarded_for` and Caddy by itself. Use `--behind-proxy` only if nobody can reach the server past the proxy: whoever can, may call
+themselves any address, and the limits per address no longer hold them. This is also the way to go if players want to
 use their microphone in the browser page: browsers allow that only on encrypted pages.
 
 ## What it needs
