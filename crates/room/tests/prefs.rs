@@ -3,6 +3,7 @@
 mod common;
 use common::*;
 use online_protocol::*;
+use online_room::*;
 use rules_core::Step;
 use serde_json::{json, Value};
 
@@ -50,6 +51,11 @@ fn pick(t: &mut Table, conn: u64, fits: impl Fn(&str) -> bool) -> bool {
     let Some(option) = choices(t, conn).iter().position(|c| fits(c)) else {
         return false;
     };
+    choose(t, conn, option);
+    true
+}
+
+fn choose(t: &mut Table, conn: u64, option: usize) {
     let revision = t[conn].revision();
     t.ask(
         conn,
@@ -60,7 +66,6 @@ fn pick(t: &mut Table, conn: u64, fits: impl Fn(&str) -> bool) -> bool {
         },
     )
     .unwrap();
-    true
 }
 
 fn step(t: &Table) -> (u64, String) {
@@ -193,12 +198,94 @@ fn mana_is_not_lost_without_a_word() {
     panic!("nobody had a land");
 }
 
+/// A room in which both play this list, with every real card.
+fn with_real_cards(seed: u64, list: &str) -> Table {
+    let cards = Cards::new(rules_cards::full_db());
+    let (code, name) = ("ABCDEF".into(), who("Ann"));
+    let room = Room::create(cards, random(seed), 0, code, 1, Some(1), name, options("open", 2));
+    let mut t = Table::with(room.unwrap(), seed, 0);
+    t.join(2, "Bob").unwrap();
+    t.deck(1, list);
+    t.deck(2, list);
+    t.ask(1, Request::Start {}).unwrap();
+    while pick(&mut t, 1, |c| c == "keep") || pick(&mut t, 2, |c| c == "keep") {}
+    t
+}
+
+/// Nothing is to be decided then, but the player has to see the cards before the game goes on.
+#[test]
+fn cards_that_are_shown_wait_for_the_player() {
+    let mut t = with_real_cards(6, "30 Island\n30 Peek");
+    for conn in [1, 2] {
+        t.ask(conn, prefs(json!({"stops": "useful", "auto_pay": true})))
+            .unwrap();
+    }
+    for _ in 0..60 {
+        let who = asked(&t);
+        if !t[who].decision()["kind"]["look"].is_null() {
+            assert_eq!(choices(&t, who), ["done"]);
+            assert!(!t[who].view()["looking_at"].as_array().unwrap().is_empty());
+            return;
+        }
+        // The cards of the other one, because everybody knows their own.
+        let other = json!({"target": {"player": 1 - t[who].seat}});
+        let options = t[who].decision()["options"].as_array().unwrap();
+        if let Some(option) = options.iter().position(|o| o["choice"] == other) {
+            choose(&mut t, who, option);
+        } else {
+            assert!(
+                pick(&mut t, who, |c| c == "play_land")
+                    || pick(&mut t, who, |c| c == "cast")
+                    || pick(&mut t, who, |_| true)
+            );
+        }
+    }
+    panic!("nobody was shown anything");
+}
+
+#[test]
+fn what_is_always_said_to_a_trigger() {
+    for yes in [true, false] {
+        let mut t = with_real_cards(7, "30 Plains\n30 Soul's Attendant");
+        let always = json!([{"card": "Soul's Attendant", "yes": yes}]);
+        for conn in [1, 2] {
+            t.ask(
+                conn,
+                prefs(json!({"stops": "useful", "auto_pay": true, "triggers": always})),
+            )
+            .unwrap();
+        }
+        while step(&t).0 < 5 {
+            let who = asked(&t);
+            assert!(!choices(&t, who).contains(&"yes".to_string()));
+            assert!(
+                pick(&mut t, who, |c| c == "play_land")
+                    || pick(&mut t, who, |c| c == "cast")
+                    || pick(&mut t, who, |c| c == "pass" || c == "done" || c == "object"),
+                "{:?}",
+                choices(&t, who)
+            );
+        }
+        let life = t[1].view()["players"][0]["life"].as_i64().unwrap();
+        assert_eq!(life > 20, yes, "{life}");
+    }
+}
+
+#[test]
+fn not_too_many_answers() {
+    let mut t = start(8, FOREST);
+    let many = |n: usize| prefs(json!({"triggers": vec![json!({"card": "Soul Warden", "yes": true}); n]}));
+    t.ask(1, many(200)).unwrap();
+    assert_eq!(t.ask(1, many(201)).unwrap_err(), ErrorCode::BadRequest);
+}
+
 #[test]
 fn prefs_play_whole_games() {
     for (seed, p) in [
         json!({"stops": "useful", "auto_pay": true}),
         json!({"stops": "possible", "auto_pay": "always"}),
         json!({"full_control": true}),
+        json!({"stops": "useful", "auto_pay": true, "order_triggers": true}),
         json!({"stops": "useful", "skip": {"turn": 9, "step": "end", "whatever_happens": true}}),
     ]
     .into_iter()

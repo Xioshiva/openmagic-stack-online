@@ -1,4 +1,3 @@
-use crate::auto::{acts, automatic, taps, way, Way};
 use crate::decks::read_deck;
 use crate::game::{number, Act, Clock, Running, Trouble};
 use crate::save::{SavedDeck, SavedSeat, VERSION};
@@ -19,6 +18,8 @@ const PATIENCE: u64 = 120_000;
 /// Whoever does not say anything new about their voice is silent after this time.
 const SILENCE: u64 = 1_000;
 const SAVE_EVERY: u64 = 15_000;
+/// For so many triggers a player can say what they always answer. It is looked up at each question.
+const HABITS: usize = 200;
 /// Chat lines that somebody gets who comes back.
 const CHAT: usize = 30;
 /// How often in a row somebody can run out of time before a bot takes over.
@@ -87,10 +88,7 @@ struct Player {
     deck: Option<OwnDeck>,
     ready: bool,
     stand_in: Option<String>,
-    prefs: Option<Prefs>,
-    /// The turn and step in which they last tapped something for mana while
-    /// there was nothing to pay.
-    tapped: Option<(u32, rules_core::Step)>,
+    prefs: Option<Box<Prefs>>,
     /// The last game that they played in.
     played: u32,
     /// They gave up their seat, but the game still has it.
@@ -248,8 +246,7 @@ impl Room {
                 deck: deck.map(own),
                 ready,
                 stand_in,
-                prefs,
-                tapped: None,
+                prefs: prefs.map(Box::new),
                 played,
                 left,
                 voice: (0.0, now),
@@ -461,7 +458,6 @@ impl Room {
             ready: false,
             stand_in: None,
             prefs: None,
-            tapped: None,
             played: 0,
             left: false,
             voice: (0.0, self.now),
@@ -690,7 +686,13 @@ impl Room {
                 Ok(())
             }
             Request::Prefs(prefs) => {
-                self.player(seat).prefs = Some(prefs);
+                if prefs.triggers.len() > HABITS {
+                    return fail(
+                        ErrorCode::BadRequest,
+                        format!("at most {HABITS} triggers can have an answer"),
+                    );
+                }
+                self.player(seat).prefs = Some(prefs.into());
                 self.save_soon();
                 Ok(())
             }
@@ -931,7 +933,7 @@ impl Room {
         let game = self.game;
         for s in &mut self.seats {
             if let Seat::Player(p) = s {
-                (p.played, p.stand_in, p.tapped) = (game, None, None);
+                (p.played, p.stand_in) = (game, None);
             }
         }
         for (_, link) in self.links() {
@@ -970,23 +972,12 @@ impl Room {
     fn choose(&mut self, seat: usize, option: usize) -> Outcome {
         self.decides_alone(seat)?;
         let Some(r) = &self.running else { return Ok(()) };
-        let game = r.session.game();
-        let chosen = game.decision().filter(|d| d.player.0 as usize == seat);
-        let chosen = chosen.and_then(|d| Some((d, d.options.get(option)?)));
-        let prefs = self.players_prefs(seat);
-        let ends = prefs.is_some_and(|p| way(game, &p.skip) == Way::There) || chosen.is_some_and(|(d, c)| acts(d, c));
-        let taps = chosen
-            .is_some_and(|(d, c)| taps(d, c))
-            .then_some((game.turn(), game.step()));
+        let mut prefs = self.players_prefs(seat).cloned();
+        if let Some(p) = &mut prefs {
+            p.chose(r.session.game(), option);
+        }
         self.act(seat, Act::Choose(option))?;
-        if taps.is_some() {
-            self.player(seat).tapped = taps;
-        }
-        if ends {
-            if let Some(p) = &mut self.player(seat).prefs {
-                p.skip = None;
-            }
-        }
+        self.player(seat).prefs = prefs.map(Box::new);
         if let Some(c) = self.running.as_mut().and_then(|r| r.clock.as_mut()) {
             c.late[seat] = 0;
         }
@@ -995,7 +986,7 @@ impl Room {
 
     fn players_prefs(&self, seat: usize) -> Option<&Prefs> {
         match &self.seats[seat] {
-            Seat::Player(p) => p.prefs.as_ref(),
+            Seat::Player(p) => p.prefs.as_deref(),
             _ => None,
         }
     }
@@ -1072,16 +1063,8 @@ impl Room {
                 }
                 continue;
             }
-            let game = r.session.game();
             let answer = match &self.seats[seat] {
-                Seat::Player(Player {
-                    prefs: Some(prefs),
-                    tapped,
-                    ..
-                }) if new => {
-                    let tapped = *tapped == Some((game.turn(), game.step()));
-                    automatic(game, rules_core::PlayerId(seat as u8), prefs, tapped)
-                }
+                Seat::Player(Player { prefs: Some(prefs), .. }) if new => r.automatic(seat, prefs),
                 _ => None,
             };
             if let Some(option) = answer {
@@ -1570,7 +1553,7 @@ impl Room {
                 deck: p.deck.as_ref().map(own),
                 ready: p.ready,
                 stand_in: p.stand_in.clone(),
-                prefs: p.prefs.clone(),
+                prefs: p.prefs.as_deref().cloned(),
                 played: p.played,
                 left: p.left,
             },

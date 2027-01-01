@@ -4,7 +4,7 @@
 //! goes back to the moment before by playing its record again.
 
 use crate::{Cards, Random};
-use online_protocol::{ClockView, ErrorCode, Failure};
+use online_protocol::{ClockView, ErrorCode, Failure, Prefs};
 use rules_bots::Agent;
 use rules_core::{PlayerId, Rng};
 use rules_formats::DeckRules;
@@ -107,6 +107,12 @@ impl Running {
                 Err(Trouble::Refused(Failure::new(ErrorCode::Broken, message)))
             }
         }
+    }
+
+    /// The option that this player's settings stand for, if they do not have
+    /// to be asked.
+    pub fn automatic(&self, seat: usize, prefs: &Prefs) -> Option<usize> {
+        guard(|| self.session.automatic(PlayerId(seat as u8), prefs)).flatten()
     }
 
     fn restore(&mut self, cards: &Cards) -> Result<(), Trouble> {

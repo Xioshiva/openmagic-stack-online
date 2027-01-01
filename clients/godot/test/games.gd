@@ -18,7 +18,7 @@ func run(arguments: PackedStringArray) -> void:
 	_port = 7800 + OS.get_process_id() % 90
 	if not check(FileAccess.file_exists(_server), "the first argument has to be the server"):
 		return
-	for one: Callable in [_two_play_and_one_gets_lost, _four_with_bots, _wrong_ones, _settings_and_skipping, _fights_on_the_table, _triggers_that_ask_again, _the_server_restarts]:
+	for one: Callable in [_two_play_and_one_gets_lost, _four_with_bots, _wrong_ones, _settings_and_skipping, _fights_on_the_table, _triggers_that_ask_again, _a_hand_that_was_sent_back, _the_server_restarts]:
 		if _only and not one.get_method().trim_prefix("_") in _only:
 			continue
 		var since := Time.get_ticks_msec()
@@ -466,6 +466,47 @@ func _fights_on_the_table() -> void:
 	# Until it happened, however the cards fall.
 	await _play_together(games, func() -> bool: return games[0].table_turn > 5 and most[0] > 1 and most[1] > 0)
 	check(most[0] > 1 and most[1] > 0, "attackers at once, and blocks: %s" % [most])
+	_end(players, games)
+
+
+## No event names its cards. So the program has to keep them for the journal, and the time of everything.
+func _a_hand_that_was_sent_back() -> void:
+	_start_server(["--no-data"])
+	var players := await _room(["Ann", "Ben"], {"format": "open", "seats": 2, "pace_ms": 0}, [Decks.STARTER.values()[0]])
+	var games := await _begin(players)
+	var ann := games[0]
+	for game in games:
+		game.run()
+	var choose := func(game: OnlineGame, what: String) -> void:
+		if game.my_turn_to_choose():
+			# It goes on until they are asked again, so nobody waits for it here.
+			game.choose(game.state.decision.options.filter(func(o: Dictionary) -> bool: return TableGame.choice_of(o) == what)[0])
+	while not ann.my_turn_to_choose():
+		choose.call(games[1], "keep")
+		await get_tree().process_frame
+	choose.call(ann, "mulligan")
+	await _play_together(games, func() -> bool: return ann.table_turn > 1)
+	check(ann.journal.seen.size() >= 7, "the journal saw the first hand: %d" % ann.journal.seen.size())
+	OnlineSeat.file = "user://test_seat.json"
+	ann.answers.read({})
+	check(OnlineSeat.keep(ann.client, ann.to_keep()), "the seat can be kept")
+	var kept := OnlineSeat.kept()
+	var draws := func(game: OnlineGame) -> Array: return game.journal.lines.map(func(line: Dictionary) -> String: return line.text).filter(func(text: String) -> bool: return text.begins_with("Player 1 draws"))
+	var before: Array = draws.call(ann)
+	var fresh := _client()
+	_fine(await fresh.come_back(kept), "coming back with what was kept")
+	await until(func() -> bool: return not fresh.update.is_empty(), "the whole story")
+	await OnlineGame.prepare(fresh)
+	var again := OnlineGame.new(fresh, kept)
+	check(before and draws.call(again) == before and not "a card" in " ".join(before), "the journal names the hand again: %s" % [draws.call(again)])
+	check(again.journal.lines[0].at > 0 and again.journal.seen == ann.journal.seen, "and knows the time")
+	for other: Dictionary in [{}, kept.merged({"game": 7}, true), kept.merged({"events": fresh.seen + 1}, true), kept.merged({"seen": []}, true)]:
+		var poor := OnlineGame.new(fresh, other)
+		check(poor.journal.seen.size() < ann.journal.seen.size() and " ".join(draws.call(poor)) != " ".join(before), "takes this for the same game: %s" % [other.keys()])
+		poor.close()
+	again.close()
+	fresh.queue_free()
+	OnlineSeat.forget(fresh)
 	_end(players, games)
 
 

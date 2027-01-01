@@ -58,14 +58,14 @@ if kept:
 	await client.come_back(kept)
 ```
 
-`OnlineSeat.keep(client, {...})` adds what the server does not know and the game should have again, such as the times of the
-journal and the answers to triggers. `kept` has it beside the seat.
+`OnlineSeat.keep(client, game.to_keep())` adds what the server does not know and the game should have again: the times of the
+journal, the cards that it saw and no event names, and the answers to triggers. `kept` has it beside the seat.
 
 When `updated` comes for the first time in a game:
 
 ```gdscript
 await OnlineGame.prepare(client)                    # learns the cards
-var game := OnlineGame.new(client)                  # and the Journal.times that were kept, if there are any
+var game := OnlineGame.new(client, OnlineSeat.kept())
 game.settings = settings                            # as for TableGame
 await game.run()
 ```
@@ -129,9 +129,9 @@ a server with the whole table, without a picture. This list is for other tables,
 ```gdscript
 	if wish.has("online"):
 		_faces.definition = online.cards.definition
-		game = OnlineGame.new(online, wish.get("times"))
+		game = OnlineGame.new(online, wish.online)      # OnlineSeat.kept()
 	else:
-		game = TableGame.new(engine, wish.setup, wish.get("times"))
+		game = TableGame.new(engine, wish.setup, wish.get("times"), wish.get("seen"))
 ```
 
 | Place | It assumes | Change |
@@ -140,7 +140,7 @@ a server with the whole table, without a picture. This list is for other tables,
 | `faces_of` | `CardBook` of the own engine knows all card numbers | The server counts its own cards, so `_faces.definition` is `online.cards.definition` in its games, and is set back in the early return of `faces_of` |
 | `faces_of`, `play` | the player chose the pack | `welcome.card_set`: with `all` the real cards and their pictures, otherwise the starter set |
 | `wish.sitting` | the start screen knows who sits where | The new `_sitting_online`: every seat has the `figure` of its player, the `id` from `look.characters()`. It gives the same result at every table with the same look. `play` gives a character that is there twice other colours, as before. Portraits and colours follow from it |
-| `_save_by_itself`, `save_record` | `engine.record()` is this game | The server saves. Otherwise `Saves` would write the last game of the own engine under a wrong name. The new `_keep_seat` keeps the way back, once a turn, with the journal's times and the answers to triggers |
+| `_save_by_itself`, `save_record` | `engine.record()` is this game | The server saves. Otherwise `Saves` would write the last game of the own engine under a wrong name. The new `_keep_seat` keeps the way back, once a turn, with what `to_keep` says |
 | `play_again` | `engine.start` with the old setup | Back to the room, where everybody says again that they are ready |
 | `leave` | the game ends | `online.close()`. The seat stays, and the start screen has the way back |
 | `_put_away` | | The microphone goes off, so it is off at the beginning of every game |

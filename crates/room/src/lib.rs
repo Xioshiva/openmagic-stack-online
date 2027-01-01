@@ -12,12 +12,10 @@ use rules_core::CardDb;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-mod auto;
 mod decks;
 mod game;
 mod room;
 mod save;
-pub use auto::automatic;
 pub use decks::{read_deck, Names, MAX_CARDS_IN_DECK};
 pub use room::Room;
 pub use save::Saved;
