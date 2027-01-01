@@ -143,6 +143,16 @@ func _know_cards() -> void:
 	cards.learn({"5": {"name": "A"}, "7": {"name": "B", "faces": [{"name": "C"}]}, "x": {}, "9": 4})
 	check(cards.definition(5).name == "A" and cards.definition(7).name == "B" and cards.definition((1 << 28) + 7).name == "C", "definitions by number and face")
 	check(cards.definition(0xffffff3).power == 2 and cards.definition(1234).name == "" and not cards.is_known(9), "what has no definition")
+	# Most cards of a view come again in the next one, and are not looked through again. Others are.
+	var same := {"id": 1, "card": 5, "now": {"name": "A"}}
+	var other := {"id": 2, "card": 20, "now": {"name": "D"}}
+	check(cards.missing({"battlefield": [same]}) == [], "a known card is not missing")
+	check(cards.missing({"battlefield": [same, other]}) == [20] and cards.missing({"battlefield": [same, other]}) == [20], "a new card stays missing until it is known")
+	cards.learn({"20": {"name": "D"}})
+	check(cards.missing({"battlefield": [same, other]}) == [], "and no longer after that")
+	check(cards.missing({"battlefield": [same, {"id": 2, "card": 21, "now": {"name": "E"}}]}) == [21], "a card that became another one is missing")
+	cards.forget()
+	check(cards.missing({"battlefield": [same]}) == [5], "after another server everything is missing again")
 
 
 ## A tone of so many decibels, as the samples of both channels.

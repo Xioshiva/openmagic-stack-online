@@ -230,7 +230,7 @@ func _two_play_and_one_gets_lost() -> void:
 func _four_with_bots() -> void:
 	_start_server(["--no-data"])
 	var format := "open"
-	var lists: Array = Decks.REAL.values()
+	var lists: Array = Decks.FIRST
 	if _decks:
 		format = "commander"
 		lists = Array(DirAccess.get_files_at(_decks)).filter(func(f: String) -> bool: return f.begins_with("commander")).map(func(f: String) -> String: return FileAccess.get_file_as_string(_decks.path_join(f)))

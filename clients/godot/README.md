@@ -14,7 +14,7 @@ does not work, because Godot does not look into folders with a `project.godot` o
 | `online_game.gd` | `OnlineGame`, a `TableGame` that the server plays |
 | `online_cards.gd` | The server's definitions of its cards, in place of `CardBook` |
 | `online_seat.gd` | Keeps the way back to the seat in a file while a game goes on |
-| `online_message.gd` | Reads messages. Whole numbers are whole again, and missing fields get a value |
+| `online_message.gd` | Reads messages. Whole numbers are whole again, and missing fields get a value. A class `MessageReader`, if the program has one as the 3D table does, reads long ones faster |
 | `microphone.gd`, `voice_meter.gd` | How loud the player speaks |
 | `mouth.gd`, `voices.gd` | What a mouth does with that, and one for every seat |
 
