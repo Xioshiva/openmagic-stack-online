@@ -54,7 +54,7 @@ impl Ears {
 
     /// Takes what came from each speaker in the last 20 milliseconds. Call it 50 times a second,
     /// also when nobody speaks.
-    pub fn hear(&self, sounds: &[(User, &[i16])]) {
+    pub fn hear(&self, sounds: &[(User, Vec<i16>)]) {
         let told = self.with(|l| l.hear(std::time::Instant::now(), sounds));
         for voice in told {
             // Without a connection nobody needs it.

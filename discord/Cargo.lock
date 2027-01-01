@@ -1915,6 +1915,7 @@ name = "online-discord"
 version = "0.1.0"
 dependencies = [
  "futures-util",
+ "opus2",
  "serde",
  "serde_json",
  "serenity",

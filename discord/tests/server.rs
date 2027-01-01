@@ -176,7 +176,6 @@ async fn play(ears: &Ears, pieces: usize, who: impl Fn(usize) -> Vec<(User, f32)
     for piece in 0..pieces {
         clock.tick().await;
         let sounds: Vec<(User, Vec<i16>)> = who(piece).into_iter().map(|(u, l)| (u, speech(piece, l))).collect();
-        let sounds: Vec<(User, &[i16])> = sounds.iter().map(|(u, s)| (*u, &s[..])).collect();
         ears.hear(&sounds);
     }
 }

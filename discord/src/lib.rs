@@ -7,3 +7,4 @@ pub mod listening;
 pub mod loudness;
 pub mod matching;
 pub mod server;
+pub mod sound;

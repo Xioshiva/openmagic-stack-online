@@ -19,7 +19,7 @@ pub struct Listening {
     /// Mouths to close at seats that somebody spoke for until now.
     close: Vec<usize>,
     /// Any sound has come at all. Good to know when nothing moves.
-    pub heard: bool,
+    heard: bool,
 }
 
 impl Listening {
@@ -74,11 +74,20 @@ impl Listening {
         }
     }
 
+    /// Somebody speaks. Returns whether to listen to them: only people with a seat are measured.
+    pub fn speaks(&mut self, user: User) -> bool {
+        self.heard = true;
+        self.fits.contains_key(&user)
+    }
+
+    /// Whether anybody has spoken at all.
+    pub fn has_heard(&self) -> bool {
+        self.heard
+    }
+
     /// Takes what was heard from each speaker in the last 20 milliseconds, and returns what the
     /// game server should know. Call it also when nobody speaks, so that mouths close.
-    /// Only people with a seat are measured.
-    pub fn hear(&mut self, now: Instant, sounds: &[(User, &[i16])]) -> Vec<Voice> {
-        self.heard |= !sounds.is_empty();
+    pub fn hear(&mut self, now: Instant, sounds: &[(User, Vec<i16>)]) -> Vec<Voice> {
         let closed = self.close.drain(..).map(|seat| Voice { seat, level: 0.0 });
         let mut out: Vec<Voice> = closed.collect();
         for (user, seat) in &self.fits {
@@ -115,8 +124,6 @@ mod tests {
     use super::*;
     use std::time::Duration;
 
-    const LOUD: &[i16] = &[8000; 960];
-
     fn person(user: User, name: &str) -> Person {
         let names = vec![name.into()];
         Person { user, names }
@@ -138,6 +145,10 @@ mod tests {
         assert_eq!(l.others().len(), 1);
         assert!(l.claim(2, 2).is_err());
         assert!(l.claim(2, 4).is_err());
+        assert_eq!(
+            (l.has_heard(), l.speaks(1), l.speaks(2), l.has_heard()),
+            (false, true, false, true)
+        );
         assert_eq!(l.claim(2, 3), Ok(Some("Ben".into())));
         assert_eq!(table(&l), [(1, "Ann", Some(1)), (3, "Ben", Some(2))]);
         // The game begins, and free seats disappear.
@@ -160,21 +171,22 @@ mod tests {
         l.set_players(players(&["Ann", "Ben"]));
         let start = Instant::now();
         let mut time = 0;
-        let mut hear = |l: &mut Listening, sounds: &[(User, &[i16])]| {
+        let mut hear = |l: &mut Listening, speakers: &[User]| {
             time += 20;
-            let told = l.hear(start + Duration::from_millis(time), sounds);
+            let sounds: Vec<_> = speakers.iter().map(|user| (*user, vec![8000; 960])).collect();
+            let told = l.hear(start + Duration::from_millis(time), &sounds);
             told.into_iter().map(|v| (v.seat, v.level > 0.0)).collect::<Vec<_>>()
         };
-        assert_eq!(hear(&mut l, &[(1, LOUD), (3, LOUD)]), [(0, true)]);
+        assert_eq!(hear(&mut l, &[1, 3]), [(0, true)]);
         // Ann changes places with Ben.
         l.set_players(players(&["Ben", "Ann"]));
-        assert_eq!(hear(&mut l, &[(1, LOUD)]), [(0, false), (1, true)]);
+        assert_eq!(hear(&mut l, &[1]), [(0, false), (1, true)]);
         // Ann leaves the voice channel.
         l.set_people(vec![person(2, "Ben")]);
-        assert_eq!(hear(&mut l, &[(1, LOUD)]), [(1, false)]);
+        assert_eq!(hear(&mut l, &[1]), [(1, false)]);
         // Ben speaks and leaves the table. The server would not know whom we mean.
-        assert_eq!(hear(&mut l, &[(2, LOUD)]), [(0, true)]);
+        assert_eq!(hear(&mut l, &[2]), [(0, true)]);
         l.set_players(players(&["", "Ann"]));
-        assert_eq!(hear(&mut l, &[(2, LOUD)]), []);
+        assert_eq!(hear(&mut l, &[2]), []);
     }
 }

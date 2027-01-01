@@ -1,16 +1,18 @@
 //! The part that talks to Discord. Everything else works, and is tested, without it.
 
 use online_discord::ears::Ears;
-use online_discord::matching::{Person, User};
+use online_discord::matching::Person;
 use online_discord::server::Place;
+use online_discord::sound::Sounds;
 use serenity::all::{
     async_trait, ChannelId, CommandInteraction, CommandOptionType, Context, CreateAllowedMentions, CreateCommand,
     CreateCommandOption, CreateMessage, EditInteractionResponse, EventHandler, GatewayError, GatewayIntents, Guild,
     GuildId, Http, HttpError, Interaction, Member, Mentionable, Message, Permissions, Ready, ResolvedValue, UserId,
     VoiceState,
 };
-use songbird::driver::{DecodeConfig, DecodeMode};
+use songbird::driver::DecodeMode;
 use songbird::events::context_data::DisconnectReason;
+use songbird::packet::Packet;
 use songbird::{Config, CoreEvent, Event, EventContext, Songbird};
 use std::collections::HashMap;
 use std::error::Error;
@@ -45,32 +47,37 @@ struct Table {
     ears: Arc<Ears>,
 }
 
-/// Gets the decoded sound from songbird and passes it on. Nothing keeps it.
+/// Gets the packets of sound from songbird and passes on what is in them. Nothing keeps it.
 #[derive(Clone)]
 struct Hearing {
     ears: Arc<Ears>,
-    /// Discord numbers the streams of sound, and says once whose they are.
-    speakers: Arc<Mutex<HashMap<u32, User>>>,
+    sounds: Arc<Mutex<Sounds>>,
     lost: mpsc::UnboundedSender<()>,
 }
 
 #[async_trait]
 impl songbird::EventHandler for Hearing {
     async fn act(&self, context: &EventContext<'_>) -> Option<Event> {
-        let mut speakers = self.speakers.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut sounds = self.sounds.lock().unwrap_or_else(PoisonError::into_inner);
         match context {
             EventContext::SpeakingStateUpdate(speaking) => {
                 if let Some(user) = speaking.user_id {
-                    speakers.insert(speaking.ssrc, user.0);
+                    sounds.belongs(speaking.ssrc, user.0);
                 }
             }
-            EventContext::VoiceTick(tick) => {
-                let streams = tick.speaking.iter();
-                let sounds: Vec<(User, &[i16])> = streams
-                    .filter_map(|(ssrc, data)| Some((*speakers.get(ssrc)?, data.decoded_voice.as_deref()?)))
-                    .collect();
-                self.ears.hear(&sounds);
+            EventContext::RtpPacket(data) => {
+                let packet = data.rtp();
+                let (stream, body) = (packet.get_ssrc(), packet.payload());
+                let end = body.len().saturating_sub(data.payload_end_pad);
+                let sound = body.get(data.payload_offset..end).unwrap_or_default();
+                // The sound of those without a seat is not even decoded.
+                let wanted = |user| self.ears.with(|l| l.speaks(user));
+                if !sound.is_empty() && sounds.owner(stream).is_some_and(wanted) {
+                    sounds.decode(stream, sound);
+                }
             }
+            // Comes every 20 milliseconds.
+            EventContext::VoiceTick(_) => self.ears.hear(&sounds.take()),
             EventContext::DriverDisconnect(data) if data.reason != Some(DisconnectReason::Requested) => {
                 let _ = self.lost.send(());
             }
@@ -82,7 +89,7 @@ impl songbird::EventHandler for Hearing {
 
 /// Songbird with what listening needs: by default it throws the sound of others away.
 pub fn voice() -> Arc<Songbird> {
-    Songbird::serenity_from_config(Config::default().decode_mode(DecodeMode::Decode(DecodeConfig::default())))
+    Songbird::serenity_from_config(Config::default().decode_mode(DecodeMode::Decrypt))
 }
 
 fn commands() -> Vec<CreateCommand> {
@@ -196,13 +203,13 @@ impl Bot {
             format!("I cannot write into the chat of your voice channel, so I do not listen there either. {why}")
         })?;
         let (tell, lost) = mpsc::unbounded_channel();
-        let speakers = Default::default();
+        let sounds = Default::default();
         self.join(
             guild,
             channel,
             Hearing {
                 ears: ears.clone(),
-                speakers,
+                sounds,
                 lost: tell,
             },
         )
@@ -234,6 +241,7 @@ impl Bot {
             call.remove_all_global_events();
             for event in [
                 CoreEvent::SpeakingStateUpdate,
+                CoreEvent::RtpPacket,
                 CoreEvent::VoiceTick,
                 CoreEvent::DriverDisconnect,
             ] {
@@ -372,7 +380,7 @@ impl Bot {
             if !others.is_empty() {
                 let _ = writeln!(text, "In the voice channel without a seat: {}", others.join(", "));
             }
-            if !l.heard {
+            if !l.has_heard() {
                 text += "I have not heard any sound yet.\n";
             }
         });
