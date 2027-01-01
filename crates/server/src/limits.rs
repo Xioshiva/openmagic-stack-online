@@ -35,6 +35,10 @@ impl Bucket {
         fits
     }
 
+    fn give_back(&mut self, cost: u32) {
+        self.left = (self.left + f64::from(cost)).min(self.most);
+    }
+
     fn full(&self) -> bool {
         self.left + self.at.elapsed().as_secs_f64() * self.a_second >= self.most
     }
@@ -64,7 +68,8 @@ struct Visitor {
 
 impl Visitors {
     /// Counts a connection for as long as the ticket lives, or refuses it.
-    pub fn enter(self: &Arc<Self>, ip: IpAddr, most: usize, most_together: usize) -> Option<Ticket> {
+    /// `tries` is what one address has in a minute.
+    pub fn enter(self: &Arc<Self>, ip: IpAddr, most: usize, most_together: usize, tries: u32) -> Option<Ticket> {
         let ip = network(ip);
         let mut all = self.0.lock().unwrap();
         if all.len() > 10_000 {
@@ -75,7 +80,7 @@ impl Visitors {
         }
         let v = all.entry(ip).or_insert_with(|| Visitor {
             connections: 0,
-            tries: Bucket::new(20, 0.25),
+            tries: Bucket::new(tries.max(20), f64::from(tries) / 60.0),
         });
         if v.connections >= most {
             return None;
@@ -95,6 +100,16 @@ impl Ticket {
     pub fn may_try(&self) -> bool {
         let mut all = self.all.0.lock().unwrap();
         all.get_mut(&self.ip).is_some_and(|v| v.tries.take(1))
+    }
+}
+
+impl Ticket {
+    /// It was no guess, so it does not count.
+    pub fn was_right(&self) {
+        let mut all = self.all.0.lock().unwrap();
+        if let Some(v) = all.get_mut(&self.ip) {
+            v.tries.give_back(1);
+        }
     }
 }
 
@@ -129,13 +144,13 @@ mod tests {
         let ip: IpAddr = "2001:db8::1".parse().unwrap();
         let same: IpAddr = "2001:db8::2".parse().unwrap();
         let other: IpAddr = "::ffff:1.2.3.4".parse().unwrap();
-        let first = all.enter(ip, 1, 9).unwrap();
-        assert!(all.enter(same, 1, 9).is_none());
-        let _third = all.enter(other, 1, 9).unwrap();
-        assert!(all.enter("1.2.3.5".parse().unwrap(), 1, 2).is_none());
+        let first = all.enter(ip, 1, 9, 15).unwrap();
+        assert!(all.enter(same, 1, 9, 15).is_none());
+        let _third = all.enter(other, 1, 9, 15).unwrap();
+        assert!(all.enter("1.2.3.5".parse().unwrap(), 1, 2, 15).is_none());
         while first.may_try() {}
         drop(first);
         // Coming back does not help somebody who tried too much.
-        assert!(!all.enter(same, 1, 9).unwrap().may_try());
+        assert!(!all.enter(same, 1, 9, 15).unwrap().may_try());
     }
 }

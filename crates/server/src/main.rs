@@ -13,6 +13,7 @@ online-server [OPTIONS]      run a game server
   --max-rooms NUMBER      (30)
   --max-connections NUMBER  (300), and --per-address NUMBER from one address (20)
   --requests NUMBER         from one connection in a second (50)
+  --tries NUMBER            new rooms and wrong codes from one address in a minute (15)
   --room-memory MEGABYTES   what one room may use (1024)
   --behind-proxy          take addresses from X-Forwarded-For. Only behind a proxy!
   --origin URL            only web pages from there may connect; can be given more than once
@@ -49,6 +50,7 @@ fn options() -> Result<Option<Config>, String> {
             "--max-connections" => c.max_connections = number(value()?)?,
             "--per-address" => c.per_address = number(value()?)?,
             "--requests" => c.requests = number(value()?)?.clamp(5, 100_000) as u32,
+            "--tries" => c.tries = number(value()?)?.clamp(1, 1_000_000) as u32,
             "--room-memory" => memory_mb = number(value()?)? as u64,
             "--behind-proxy" => c.behind_proxy = true,
             "--origin" => c.origins.push(value()?.trim_end_matches('/').into()),

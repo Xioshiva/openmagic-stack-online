@@ -22,6 +22,7 @@ online-cli trial [OPTIONS]   try a server out with many whole games
 
 For trial:
   --games NUMBER      (1), and --people NUMBER in each of them (2)
+  --moves NUMBER      after so many own decisions, a bot goes on for a player (all)
   --losses NUMBER     after so many of 1000 updates, the connection breaks (5)
   --cheats NUMBER     after so many of 1000 updates, somebody tries to cheat (20)
   --seed NUMBER       other games
@@ -59,6 +60,7 @@ fn words(args: impl Iterator<Item = String>) -> Result<Words, String> {
             bots: 0,
             format: String::new(),
             decks: vec![],
+            moves: usize::MAX,
             losses: 5,
             cheats: 20,
             seed: 1,
@@ -80,6 +82,7 @@ fn words(args: impl Iterator<Item = String>) -> Result<Words, String> {
             "--brain" => w.brain = value,
             "--games" => w.trial.games = number()?,
             "--people" => w.trial.people = number()?,
+            "--moves" => w.trial.moves = number()?,
             "--losses" => w.trial.losses = number()?,
             "--cheats" => w.trial.cheats = number()?,
             "--seed" => w.trial.seed = number()? as u64,

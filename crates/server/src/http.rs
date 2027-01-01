@@ -5,8 +5,9 @@ use crate::connection;
 use crate::hub::Hub;
 use crate::limits::{network, Visitors};
 use axum::extract::ws::WebSocketUpgrade;
-use axum::extract::{Extension, State};
+use axum::extract::{Extension, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::middleware::{from_fn, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
@@ -66,7 +67,8 @@ pub async fn serve(config: Config) -> Result<Server, String> {
         .route("/health", get(|| async { "ok\n" }))
         .with_state(app);
     if let Some(folder) = web {
-        router = router.fallback_service(ServeDir::new(folder));
+        let files = Router::new().fallback_service(ServeDir::new(folder));
+        router = router.merge(files.layer(from_fn(only_public)));
     }
     for (name, value) in [
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
@@ -171,7 +173,10 @@ async fn play(
         true => forwarded(&headers).unwrap_or(from.ip()),
         false => from.ip(),
     };
-    let Some(ticket) = app.visitors.enter(ip, config.per_address, config.max_connections) else {
+    let Some(ticket) = app
+        .visitors
+        .enter(ip, config.per_address, config.max_connections, config.tries)
+    else {
         return (StatusCode::SERVICE_UNAVAILABLE, "too many connections\n").into_response();
     };
     let hub = app.hub.clone();
@@ -194,6 +199,29 @@ fn may_connect(headers: &HeaderMap, origins: &[String]) -> bool {
     let host = headers.get(header::HOST).and_then(|h| h.to_str().ok());
     let page = origin.split_once("://").map(|(_, host)| host);
     origin == "null" || origin == "file://" || (page.is_some() && page == host)
+}
+
+/// A folder can hold things that are not for everybody, such as `.git` or `.env`.
+async fn only_public(request: Request, next: Next) -> Response {
+    match is_public(request.uri().path()) {
+        true => next.run(request).await,
+        false => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+fn is_public(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    let mut plain = vec![];
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = || std::str::from_utf8(bytes.get(i + 1..i + 3)?).ok();
+        let coded = (bytes[i] == b'%')
+            .then(|| u8::from_str_radix(hex()?, 16).ok())
+            .flatten();
+        plain.push(coded.unwrap_or(bytes[i]));
+        i += if coded.is_some() { 3 } else { 1 };
+    }
+    !plain.split(|b| b"/\\".contains(b)).any(|part| part.starts_with(b"."))
 }
 
 /// The client as the proxy saw it. Earlier entries come from the client, who can write anything.
@@ -231,5 +259,22 @@ mod tests {
         let h = headers(&[("x-forwarded-for", "9.9.9.9, 1.2.3.4")]);
         assert_eq!(forwarded(&h), Some("1.2.3.4".parse().unwrap()));
         assert_eq!(forwarded(&headers(&[("x-forwarded-for", "what")])), None);
+    }
+
+    #[test]
+    fn hidden_files_stay_hidden() {
+        for path in ["/", "/index.html", "/a.b/c%20d.js", "/100%", "/a%zz"] {
+            assert!(is_public(path), "{path}");
+        }
+        for path in [
+            "/.git/config",
+            "/a/.env",
+            "/%2egit/config",
+            "/a%2F.env",
+            "/a%5c%2Eenv",
+            "/../x",
+        ] {
+            assert!(!is_public(path), "{path}");
+        }
     }
 }

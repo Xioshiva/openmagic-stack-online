@@ -3,7 +3,6 @@
 use crate::{deck, sit_down, Words};
 use online_client::{Client, Error, Event, GameUpdate};
 use online_protocol::{Phase, Prefs, Request, RoomView, SeatView, Stops};
-use rules_core::PlayerId;
 use std::io::BufRead;
 use std::sync::mpsc::{channel, Receiver};
 use std::time::Duration;

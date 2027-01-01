@@ -21,6 +21,8 @@ pub struct Trial {
     pub format: String,
     /// Dealt out in turn.
     pub decks: Vec<String>,
+    /// After so many own decisions, a player lets a bot of the server go on.
+    pub moves: usize,
     /// Of a thousand updates, how many are followed by a lost connection.
     pub losses: usize,
     /// The same for attempts to cheat.
@@ -230,7 +232,10 @@ struct Player {
     report: Report,
     /// The last thing that came.
     revision: usize,
+    moves: usize,
     troubles: usize,
+    /// Something was allowed that is only right if the game had just ended.
+    doubt: Option<String>,
 }
 
 impl Player {
@@ -246,7 +251,9 @@ impl Player {
             memory: Memory::default(),
             report: Report::default(),
             revision: 0,
+            moves: 0,
             troubles: 0,
+            doubt: None,
         }
     }
 
@@ -293,6 +300,9 @@ impl Player {
         if over {
             return Ok(true);
         }
+        if let Some(doubt) = self.doubt.take() {
+            return Err(doubt);
+        }
         if self.dice.of_thousand(self.trial.cheats) {
             self.cheat(&u)?;
         }
@@ -301,6 +311,10 @@ impl Player {
             return Ok(false);
         }
         if let Some(d) = u.for_bots() {
+            self.moves += 1;
+            if self.moves > self.trial.moves {
+                return self.step_back().map(|_| false);
+            }
             let mut view = u.view;
             view.decision = Some(d.clone());
             let option = self.brain.choose(&view, &d).min(d.options.len() - 1);
@@ -324,6 +338,16 @@ impl Player {
             Err(Error::Refused(f)) if matches!(f.code, ErrorCode::Stale | ErrorCode::GameOver) => Ok(()),
             Err(Error::Refused(f)) if f.code == ErrorCode::Broken && option > 0 => self.choose(game, revision, 0),
             Err(e) => Err(e.to_string()),
+        }
+    }
+
+    fn step_back(&mut self) -> Result<(), String> {
+        let seat = self.client.seated.as_ref().map_or(0, |s| s.seat);
+        let bot = Some("rules".into());
+        match self.client.ask(Request::StandIn { seat, bot }) {
+            Err(Error::Refused(f)) if f.code != ErrorCode::GameOver => Err(f.message),
+            Err(e @ (Error::Lost(_) | Error::Bye(..))) => Err(e.to_string()),
+            _ => Ok(()),
         }
     }
 
@@ -392,14 +416,15 @@ impl Player {
             7 => return self.stranger(),
             _ => ("another start", Request::Start {}, &[NotHost, BadRequest]),
         };
+        // The game can end while the question is on its way, and then other things
+        // are right. The next update shows whether it has.
         match self.client.ask(request) {
-            Err(Error::Refused(f)) if codes.contains(&f.code) => Ok(()),
-            // The game can end while the question is on its way.
-            Err(Error::Refused(f)) => Err(format!("{what} was refused as {:?}: {}", f.code, f.message)),
-            Ok(()) if self.dice.0 == 0 => Ok(()),
-            Ok(()) => Err(format!("{what} was allowed")),
-            Err(e) => Err(e.to_string()),
+            Err(Error::Refused(f)) if codes.contains(&f.code) => {}
+            Err(Error::Refused(f)) => self.doubt = Some(format!("{what} was refused as {:?}: {}", f.code, f.message)),
+            Ok(()) => self.doubt = Some(format!("{what} was allowed")),
+            Err(e) => return Err(e.to_string()),
         }
+        Ok(())
     }
 
     fn rubbish(&mut self) -> Result<(), String> {

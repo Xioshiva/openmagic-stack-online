@@ -1,0 +1,30 @@
+# Builds the server and the command line client, to try them without Rust. Started by hand
+# under "Actions"; the programs are at the bottom of its page for a week.
+name: Programs
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - run: rustup default stable
+      - run: cargo build --release --locked -p online-server -p online-client
+      - uses: actions/upload-artifact@v4
+        with:
+          name: online-${{ matrix.os }}
+          retention-days: 7
+          path: |
+            target/release/online-server
+            target/release/online-cli
+            target/release/online-server.exe
+            target/release/online-cli.exe
+            LICENSE
+            NOTICE.md
+            docs/*.md

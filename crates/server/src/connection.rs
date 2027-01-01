@@ -241,7 +241,11 @@ impl Reader {
         if !self.ticket.may_try() {
             return Err(too_many_tries());
         }
-        self.hub.enter(self.guest(id), room, entry).await
+        let way = self.hub.enter(self.guest(id), room, entry).await?;
+        if way.is_some() {
+            self.ticket.was_right();
+        }
+        Ok(way)
     }
 
     fn guest(&self, id: Option<Id>) -> Guest {
