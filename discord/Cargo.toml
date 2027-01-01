@@ -6,6 +6,7 @@ name = "online-discord"
 description = "A Discord bot that tells a game server who speaks in a voice channel, and how loud."
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.89"
 publish = false
 license = "GPL-3.0-or-later"
 
