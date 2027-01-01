@@ -191,8 +191,7 @@ event `RtpPacket` has the right length.
   It was made by the same people from the same documentation, and its encryption comes from the same library, so it shares their mistakes.
 - **Not checked:** anything with Discord itself, its pages, the invitation, real voices, and how the limits for the loudness feel with real microphones
   (`QUIET` and `LOUD` in `loudness.rs`).
-- It has been built and run on Linux. For Windows it has been built on Linux with MinGW, but not started, and not been built with Visual Studio. macOS has not been
-  tried.
+- For every pull request, GitHub builds it on Linux and on Windows with Visual Studio, and runs the tests there. macOS has not been tried.
 
 ### Licences
 

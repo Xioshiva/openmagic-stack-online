@@ -339,9 +339,12 @@ async fn nobody_there() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let server = format!("wss://{}", listener.local_addr().unwrap());
     std::thread::spawn(move || {
-        use std::io::Write;
+        use std::io::{Read, Write};
         let (mut socket, _) = listener.accept().unwrap();
         socket.write_all(b"this is not TLS").unwrap();
+        // Stays until the other side goes. Closed with something unread in it, a socket on Windows
+        // throws away what was sent.
+        while socket.read(&mut [0; 1000]).is_ok_and(|n| n > 0) {}
     });
     let why = Ears::attach(place(&server, "KXP7QD", "a-secret")).await.err().unwrap();
     assert!(why.contains("certificate"), "{why}");
