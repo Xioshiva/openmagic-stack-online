@@ -9,19 +9,23 @@ const DEEPEST := 60
 const EXACT := 9007199254740992.0
 
 
-## The message of one frame of the connection, or nothing if it is none. Long ones come packed with gzip.
-static func read(bytes: PackedByteArray, is_text: bool) -> Dictionary:
+## The message of one frame of the connection, or nothing if it is none. Long ones come packed with gzip. `reader` is a
+## MessageReader of the table's library, because Godot itself needs several pictures for the update of a full table. Without
+## one it is read here, with the same result.
+static func read(bytes: PackedByteArray, is_text: bool, reader: RefCounted = null) -> Dictionary:
 	var plain := bytes if is_text else bytes.decompress_dynamic(LONGEST, FileAccess.COMPRESSION_GZIP)
-	var text := plain.get_string_from_utf8()
-	var json := JSON.new()
-	if json.parse(text) != OK or not json.data is Dictionary or not json.data.get("type") is String:
+	var out: Variant = reader.read(plain) if reader else _parsed(plain.get_string_from_utf8())
+	if not out is Dictionary or not out.get("type") is String:
 		return {}
-	var out: Dictionary = json.data
 	if out.type == "record":
 		# It is for the engine, and has numbers that Godot would round.
-		return {"type": "record", "record": _inside(text, "record")}
-	whole(out)
-	return out
+		return {"type": "record", "record": _inside(plain.get_string_from_utf8(), "record")}
+	return out if reader else whole(out)
+
+
+static func _parsed(text: String) -> Variant:
+	var json := JSON.new()
+	return json.data if json.parse(text) == OK else null
 
 
 ## Makes the whole numbers in lists and dictionaries whole again, and returns the value itself. JSON makes every number a

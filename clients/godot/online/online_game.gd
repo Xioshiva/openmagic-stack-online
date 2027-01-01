@@ -372,9 +372,9 @@ func confirm_fight() -> void:
 	var plan := fight
 	if not plan.is_on():
 		return
-	var alone := _blocked_alone()
-	if alone:
-		plan.note = Wording.needs_more(self, alone)
+	var hard_to_block := _blocked_by_too_few()
+	if hard_to_block:
+		plan.note = Wording.needs_more(self, hard_to_block)
 		changed.emit([])
 		return
 	var kind := plan.kind

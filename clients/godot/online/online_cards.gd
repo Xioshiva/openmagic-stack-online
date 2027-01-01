@@ -12,6 +12,8 @@ const FACE_DOWN := 0xffffff0
 const TELLING := ["moved", "token_created", "spell_cast"]
 
 var _known := {}
+## Cards in the last view, if nothing was missing there: {id: what the message said}. Most of them come again.
+var _complete := {}
 
 
 ## The same as CardBook.definition. 0 is the card itself, 1 the first of its `faces`.
@@ -40,12 +42,15 @@ func learn(cards: Dictionary) -> void:
 ## Another server counts in another way.
 func forget() -> void:
 	_known.clear()
+	_complete.clear()
 
 
 ## The cards in what a player sees that are not known yet, and those that events tell of.
 func missing(view: Dictionary, events: Array = []) -> Array[int]:
 	var found := {}
-	_look_through(view, found)
+	var complete := {}
+	_look_through(view, found, complete)
+	_complete = complete
 	for one: Variant in events:
 		var about := OnlineMessage.part(one, "event") if one is Dictionary else {}
 		# In others, "card" is the id of an object.
@@ -56,12 +61,16 @@ func missing(view: Dictionary, events: Array = []) -> Array[int]:
 	return out
 
 
-func _look_through(value: Variant, found: Dictionary) -> void:
+func _look_through(value: Variant, found: Dictionary, complete: Dictionary) -> void:
 	if value is Array:
 		for one: Variant in value:
 			if one is Dictionary or one is Array:
-				_look_through(one, found)
+				_look_through(one, found, complete)
 	elif value is Dictionary:
+		var id: Variant = value.get("id") if value.has("now") else null
+		if id != null and is_same(_complete.get(id), value):
+			complete[id] = value
+			return
 		_note(value.get("card"), found)
 		# What lies under a permanent are numbers only.
 		for number: Variant in value.get("under") if value.get("under") is Array else []:
@@ -69,7 +78,9 @@ func _look_through(value: Variant, found: Dictionary) -> void:
 		for key: Variant in value:
 			# What a card is at the moment holds no numbers of other cards, and is the largest part of it.
 			if key != "now" and (value[key] is Dictionary or value[key] is Array):
-				_look_through(value[key], found)
+				_look_through(value[key], found, complete)
+		if id != null and found.is_empty():
+			complete[id] = value
 
 
 func _note(number: Variant, found: Dictionary) -> void:
