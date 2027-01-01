@@ -64,7 +64,7 @@ const shapes = {
   welcome: m => isList(m.formats, f => isObject(f) && isText(f.id) && isText(f.name)) && isList(m.bots, isText),
   seated: m => isText(m.room) && isText(m.token) && isNumber(m.seat),
   room: m => isText(m.room) && ['lobby', 'playing', 'over'].includes(m.phase) && isObject(m.options) && isNumber(m.game)
-    && isList(m.seats, isSeat) && isNumber(m.you) && m.you < m.seats.length && isNumber(m.host),
+    && isList(m.seats, isSeat) && (m.you === null || isNumber(m.you) && m.you < m.seats.length) && isNumber(m.host),
   update: m => isNumber(m.game) && isNumber(m.revision) && isNumber(m.seat) && isList(m.names, isText) && isNumber(m.seen)
     && isList(m.events, isObject) && m.events.length <= m.seen && isObject(m.view) && isList(m.view.players, isObject)
     && (m.decision === null || isObject(m.decision) && isList(m.decision.options, o => isObject(o) && isText(o.text)))
@@ -76,6 +76,7 @@ const shapes = {
   signal: m => isNumber(m.from),
   cards: m => isObject(m.cards),
   record: m => isObject(m.record),
+  voice_key: m => isText(m.key),
   bye: m => isText(m.code) && isText(m.message),
 }
 
@@ -127,6 +128,8 @@ export class Online {
     this.welcome = null
     this.room = null
     this.update = null
+    /** The chat since we have the seat, with the last lines before that. */
+    this.chat = []
     /** What gets our seat back: {address, room, token}. The token is a secret. The number is in `room.you`. */
     this.seat = null
     /** Definitions of cards by number, as far as we have them. null for numbers that do not exist. */
@@ -143,7 +146,7 @@ export class Online {
    *
    * status: this.status changed.
    * seated: we have a seat. The latest chat of the room follows as `said`, again each time that we come back.
-   * room, said, voice, signal: as the server sent them.
+   * room, said, voice, signal: as the server sent them. `voice` can also be about our own seat.
    * update: as the server sent it, but `events` holds only what we did not have yet. `missed` says how
    * many events the server left out before them, and `undone` how many we had that never
    * happened, because the server lost them in a crash.
@@ -235,9 +238,19 @@ export class Online {
     this.send({ type: 'voice', level })
   }
 
+  /** For a program without a seat that tells who speaks. It then sends {type: 'voice', seat, level}. `key` is from `voiceKey`. */
+  attach(room, key) {
+    return this.enter('attach', { room, key })
+  }
+
   /** The record of the last game, for replays. */
   async record() {
     return (await this.request('record'))?.record
+  }
+
+  /** A key for a program that tells who speaks. Only the host gets one, and a new one ends the one before. */
+  async voiceKey() {
+    return (await this.request('voice_key'))?.key
   }
 
   /** Gets the definitions of these card numbers into `definitions`, as far as they are not there. */
@@ -301,8 +314,11 @@ export class Online {
         const text = await textOf(data)
         if (socket === this.socket) this.read(JSON.parse(text))
       })
-      socket.onclose = () => inOrder(() => {
-        if (socket === this.socket) this.drop(this.openSince ? 'The connection is lost.' : 'The server cannot be reached.')
+      socket.onclose = ({ reason }) => inOrder(() => {
+        if (socket !== this.socket) return
+        // The code of a goodbye is there as well, if that message did not come through.
+        if (FINAL.includes(reason) && !this.goodbye) this.read({ type: 'bye', code: reason, message: 'the server ended the connection' })
+        this.drop(this.openSince ? 'The connection is lost.' : 'The server cannot be reached.')
       })
     })
   }
@@ -358,7 +374,9 @@ export class Online {
     try {
       await this.open()
       const { room, token } = this.seat
-      await this.request('resume', { room, token, seen: this.seen })
+      // If another game is on meanwhile, the server sends that one from its first event.
+      const { seen = 0, game } = this.update ?? {}
+      await this.request('resume', { room, token, seen, ...(game !== undefined && { game }) })
       this.returning = false
     } catch (error) {
       this.drop(error.message)
@@ -370,12 +388,6 @@ export class Online {
       }
       throw error
     }
-  }
-
-  /** How many events of the running game we have. Another game may have started meanwhile. */
-  get seen() {
-    const { room, update } = this
-    return update && room?.phase === 'playing' && room.game === update.game ? update.seen : 0
   }
 
   forget() {
@@ -400,6 +412,8 @@ export class Online {
       case 'seated': return this.sitDown(m)
       case 'update': return this.goOn(m)
       case 'room':
+        // Only programs without a seat belong nowhere.
+        if (m.you === null && this.seated) return
         this.room = m
         return this.emit('room', m)
       case 'done': return this.settle(m.id, r => r.resolve(r.answer))
@@ -409,11 +423,14 @@ export class Online {
         return m.id === undefined ? this.emit('problem', error) : this.settle(m.id, r => r.reject(error))
       }
       // What was asked for comes before its "done", and the server answers in order.
-      case 'cards': case 'record': {
+      case 'cards': case 'record': case 'voice_key': {
         const request = [...this.pending.values()].find(r => r.type === type && !r.answer)
         if (request) request.answer = m
         return
       }
+      case 'said':
+        this.chat = [...this.chat.slice(-199), m]
+        return this.emit('said', m)
       case 'voice': return this.emit('voice', { seat: m.seat, level: Math.min(1, Math.max(0, m.level)) })
       case 'bye':
         this.goodbye = new OnlineError(m.code, m.message)
@@ -440,6 +457,7 @@ export class Online {
   sitDown({ room, token }) {
     this.seat = { address: this.url, room, token }
     this.seated = true
+    this.chat = []
     // Only for making rooms.
     this.key = undefined
     try {

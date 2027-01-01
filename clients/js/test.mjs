@@ -246,7 +246,13 @@ try {
     await Promise.all([ann.getReady(), ben.getReady()])
     await online.request('start')
     await until(online, 'update', () => online.update.game === 2)
-    await ben.online.leave()
+    // Somebody who was away when it began gets all of it.
+    const late = new Online(`127.0.0.1:${port}`)
+    late.update = { game: 1, seen: 100 }
+    await late.resume(ben.online.seat)
+    await until(late, 'update', () => late.update.game === 2)
+    assert.deepEqual([late.update.missed, late.update.undone, late.update.events.length], [0, 0, late.update.seen])
+    await late.leave()
     await ann.over()
     assert.equal(ann.game, 2)
     await online.leave()
@@ -284,6 +290,27 @@ try {
     await Promise.all([ann.over(), ben.over()])
     for (const p of [ann, ben]) assert.deepEqual(p.events, (await wholeStory(p)).events)
     for (const p of [ann, ben]) p.online.close()
+  })
+
+  await step('a program that tells who speaks', async () => {
+    const online = new Online(`127.0.0.1:${port}`)
+    await online.create('Ann', small)
+    const old = await online.voiceKey()
+    const key = await online.voiceKey()
+    assert(key && key !== old)
+    const levels = []
+    online.on('voice', m => levels.push(m))
+    const program = new Online(`127.0.0.1:${port}`)
+    const { room } = online.seat
+    await assert.rejects(program.attach(room, old))
+    await program.attach(room, key)
+    await until(program, 'room', () => program.room?.seats[0].name === 'Ann')
+    await program.request('voice', { seat: 0, level: 0.5 })
+    await until(online, 'voice', () => levels.length)
+    // That is our own seat.
+    assert.deepEqual(levels, [{ seat: 0, level: 0.5 }])
+    program.close()
+    online.close()
   })
 
   await step('what is refused', async () => {
