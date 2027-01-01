@@ -24,7 +24,7 @@ jobs:
         shell: bash
         working-directory: target/release
         run: |
-          ./online-server --no-data --tries 100000 --web ../../docs > server.log 2>&1 &
+          ./online-server --no-data --tries 100000 --requests 100000 --web ../../docs > server.log 2>&1 &
           curl --silent --show-error --fail --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:7777/health
           curl --silent --show-error --fail --output page http://127.0.0.1:7777/PROTOCOL.md
           ./online-cli trial --games 3 --people 3 --bots 1 --moves 200
