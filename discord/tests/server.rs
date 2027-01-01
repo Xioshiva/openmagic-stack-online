@@ -213,6 +213,7 @@ async fn both_players_see_who_speaks() {
     let (ann, ben) = (tokio::spawn(ann.voices()), tokio::spawn(ben.voices()));
     // Ann speaks for two seconds, and Ben for two, half of that at the same time. Ann is
     // louder. Somebody without a seat speaks all the time.
+    let began = Instant::now();
     play(&ears, 200, |piece| {
         let mut who = vec![(13, 0.5)];
         who.extend((0..100).contains(&piece).then_some((11, 0.4)));
@@ -220,14 +221,20 @@ async fn both_players_see_who_speaks() {
         who
     })
     .await;
+    // One message when a mouth opens, and then at most eight a second: for the two seconds, the
+    // fifth of a second that it stays open after them, and until the next message may go out.
+    // How many it really is depends on the timer of the system. A slow computer takes longer.
+    let late = began.elapsed().saturating_sub(Duration::from_secs(4));
+    let open = Duration::from_millis(2000 + 200 + 125 + 20) + late;
+    let most = 1 + (open.as_secs_f64() * 8.0) as usize;
     for told in [ann.await.unwrap(), ben.await.unwrap()] {
         let of = |seat| -> Vec<f64> { told.iter().filter(|(s, _)| *s == seat).map(|(_, l)| *l).collect() };
         let (ann, ben) = (of(0), of(1));
         assert_eq!(told.len(), ann.len() + ben.len(), "only these two: {told:?}");
         for voice in [&ann, &ben] {
             assert!(
-                (5..=17).contains(&voice.len()),
-                "{} messages in two seconds",
+                (5..=most).contains(&voice.len()),
+                "{} messages, not 5 to {most}",
                 voice.len()
             );
             assert_eq!(voice.iter().position(|l| *l == 0.0), Some(voice.len() - 1), "{voice:?}");
