@@ -1,0 +1,217 @@
+//! What the server answers for a player.
+
+mod common;
+use common::*;
+use online_protocol::*;
+use rules_core::Step;
+use serde_json::{json, Value};
+
+const FOREST: &str = "Deck\n30 Forest\n30 Sudden Growth";
+
+fn prefs(v: Value) -> Request {
+    let mut v = v;
+    v["type"] = "prefs".into();
+    Numbered::read(&v.to_string()).unwrap().request
+}
+
+fn start(seed: u64, list: &str) -> Table {
+    let mut t = Table::new(seed, options("open", 2));
+    t.join(2, "Bob").unwrap();
+    t.deck(1, list);
+    t.deck(2, list);
+    t.ask(1, Request::Start {}).unwrap();
+    while pick(&mut t, 1, |c| c == "keep") || pick(&mut t, 2, |c| c == "keep") {}
+    t
+}
+
+fn asked(t: &Table) -> u64 {
+    if t[1].count() > 0 {
+        1
+    } else {
+        2
+    }
+}
+
+fn kind(choice: &Value) -> String {
+    match choice {
+        Value::String(s) => s.clone(),
+        Value::Object(o) => o.keys().next().unwrap().clone(),
+        _ => String::new(),
+    }
+}
+
+fn choices(t: &Table, conn: u64) -> Vec<String> {
+    let options = t[conn].decision()["options"].as_array();
+    options.into_iter().flatten().map(|o| kind(&o["choice"])).collect()
+}
+
+/// Takes the first option that fits, and returns whether there was one.
+fn pick(t: &mut Table, conn: u64, fits: impl Fn(&str) -> bool) -> bool {
+    let Some(option) = choices(t, conn).iter().position(|c| fits(c)) else {
+        return false;
+    };
+    let revision = t[conn].revision();
+    t.ask(
+        conn,
+        Request::Choose {
+            revision,
+            option,
+            game: None,
+        },
+    )
+    .unwrap();
+    true
+}
+
+fn step(t: &Table) -> (u64, String) {
+    let v = t[1].view();
+    (v["turn"].as_u64().unwrap(), v["step"].as_str().unwrap().into())
+}
+
+#[test]
+fn nothing_is_answered_without_prefs() {
+    let mut t = start(1, FOREST);
+    let mut steps = std::collections::BTreeSet::new();
+    for _ in 0..60 {
+        let who = asked(&t);
+        steps.insert(step(&t));
+        assert!(
+            pick(&mut t, who, |c| c == "pass" || c == "done" || c == "object"),
+            "{:?}",
+            choices(&t, who)
+        );
+    }
+    assert!(steps.iter().any(|(_, s)| s == "upkeep"));
+    assert!(steps.iter().any(|(_, s)| s == "end_combat" || s == "begin_combat"));
+}
+
+#[test]
+fn useful_stops_only() {
+    let mut t = start(2, FOREST);
+    for conn in [1, 2] {
+        t.ask(conn, prefs(json!({"stops": "useful", "auto_pay": true})))
+            .unwrap();
+    }
+    // The question on the table stays.
+    assert!(t[1].count() + t[2].count() > 0);
+    let who = asked(&t);
+    pick(&mut t, who, |c| c == "pass");
+    for _ in 0..60 {
+        let who = asked(&t);
+        let mine = t[who].view()["active"] == t[who].seat;
+        let here = step(&t).1;
+        if choices(&t, who).contains(&"pass".to_string()) {
+            let good: &[&str] = match mine {
+                true => &["precombat_main", "declare_blockers", "postcombat_main"],
+                false => &["declare_attackers", "declare_blockers", "end"],
+            };
+            assert!(good.contains(&&*here), "asked in {here}, mine: {mine}");
+        }
+        if !pick(&mut t, who, |c| c == "play_land") {
+            assert!(pick(&mut t, who, |c| c == "pass" || c == "object" || c == "done"));
+        }
+    }
+}
+
+#[test]
+fn marked_steps_and_full_control() {
+    let mut t = start(3, FOREST);
+    for conn in [1, 2] {
+        t.ask(conn, prefs(json!({"stops": "useful", "stop_at": {"mine": ["upkeep"]}})))
+            .unwrap();
+    }
+    let mut upkeeps = 0;
+    for _ in 0..80 {
+        let who = asked(&t);
+        if step(&t).1 == "upkeep" && step(&t).0 > 1 {
+            assert_eq!(t[who].view()["active"], t[who].seat);
+            upkeeps += 1;
+        }
+        assert!(
+            pick(&mut t, who, |c| c == "play_land")
+                || pick(&mut t, who, |c| c == "pass" || c == "object" || c == "done")
+        );
+    }
+    assert!(upkeeps > 1);
+}
+
+#[test]
+fn skipping_to_the_end_of_the_turn() {
+    let mut t = start(4, FOREST);
+    while step(&t).1 != "precombat_main" || t[asked(&t)].view()["active"] != t[asked(&t)].seat {
+        let who = asked(&t);
+        assert!(pick(&mut t, who, |c| c == "pass"));
+    }
+    let (me, turn) = (asked(&t), step(&t).0);
+    let other = 3 - me;
+    t.ask(other, prefs(json!({"stops": "useful"}))).unwrap();
+    t.ask(
+        me,
+        prefs(json!({"stops": "always", "skip": {"turn": turn, "step": "end"}})),
+    )
+    .unwrap();
+    assert_eq!(asked(&t), me, "the question on the table is not answered");
+    pick(&mut t, me, |c| c == "pass");
+    while asked(&t) == other {
+        pick(&mut t, other, |c| c == "pass");
+    }
+    assert_eq!(step(&t), (turn, "end".into()));
+    // Arrived: from here on, everything is asked again.
+    pick(&mut t, me, |c| c == "pass");
+    for _ in 0..10 {
+        if asked(&t) == me {
+            break;
+        }
+        assert!(pick(&mut t, other, |c| c == "pass" || c == "object"));
+    }
+    assert_eq!(asked(&t), me);
+    assert_eq!(step(&t).1, "upkeep");
+}
+
+#[test]
+fn mana_is_not_lost_without_a_word() {
+    let mut t = start(5, FOREST);
+    // Play until somebody has a Forest and an instant in their own upkeep.
+    for _ in 0..400 {
+        let who = asked(&t);
+        let has = choices(&t, who);
+        let mine = t[who].view()["active"] == t[who].seat;
+        if step(&t).1 == "upkeep" && mine && has.contains(&"tap_for_mana".to_string()) {
+            t.ask(who, prefs(json!({"stops": "useful"}))).unwrap();
+            pick(&mut t, who, |c| c == "tap_for_mana");
+            assert_eq!((asked(&t), &*step(&t).1), (who, "upkeep"), "the mana would be gone");
+            pick(&mut t, who, |c| c == "pass");
+            assert!(t[who].count() == 0 || step(&t).1 != "upkeep");
+            return;
+        }
+        let _ = Step::Upkeep;
+        assert!(
+            pick(&mut t, who, |c| c == "play_land")
+                || pick(&mut t, who, |c| c == "pass" || c == "object" || c == "done")
+        );
+    }
+    panic!("nobody had a land");
+}
+
+#[test]
+fn prefs_play_whole_games() {
+    for (seed, p) in [
+        json!({"stops": "useful", "auto_pay": true}),
+        json!({"stops": "possible", "auto_pay": "always"}),
+        json!({"full_control": true}),
+        json!({"stops": "useful", "skip": {"turn": 9, "step": "end", "whatever_happens": true}}),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut t = Table::new(seed as u64, options("commander", 3));
+        t.join(2, "Bob").unwrap();
+        for conn in [1, 2] {
+            t.deck(conn, deck(conn as usize));
+            t.ask(conn, prefs(p.clone())).unwrap();
+        }
+        t.bot(2, "rules", deck(3));
+        t.ask(1, Request::Start {}).unwrap();
+        t.play_to_the_end();
+    }
+}

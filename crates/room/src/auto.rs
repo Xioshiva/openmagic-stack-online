@@ -35,8 +35,20 @@ pub(crate) fn acts(decision: &Decision, choice: &Choice) -> bool {
     }
 }
 
+pub(crate) fn taps(decision: &Decision, choice: &Choice) -> bool {
+    decision.kind == DecisionKind::Priority && matches!(choice, Choice::TapForMana { .. })
+}
+
+/// Whether this player has mana that is gone when the step ends.
+fn loses_mana(game: &Game, player: PlayerId) -> bool {
+    let has_some = game.players().iter().any(|p| p.id == player && p.mana.total() > 0);
+    has_some && game.view(player).players[player.0 as usize].mana_leaves.total() > 0
+}
+
 /// The option to take for `seat`, whose decision it is, or `None` to ask them.
-pub fn automatic(game: &Game, seat: PlayerId, prefs: &Prefs) -> Option<usize> {
+/// `tapped`: they tapped something for mana in this step, before there was
+/// anything to pay.
+pub fn automatic(game: &Game, seat: PlayerId, prefs: &Prefs, tapped: bool) -> Option<usize> {
     let d = game.decision().filter(|d| d.player == seat)?;
     let find = |c: Choice| d.options.iter().position(|o| *o == c);
     if let DecisionKind::PayMana { life, .. } = d.kind {
@@ -76,10 +88,17 @@ pub fn automatic(game: &Game, seat: PlayerId, prefs: &Prefs) -> Option<usize> {
     if stop && top.is_none() {
         return None;
     }
+    let fleeting = loses_mana(game, whose);
+    // Mana that is lost at the end of the step should not go without a word.
+    let loses = top.is_none() && can_act && fleeting;
     if skipping {
-        return if theirs && can_act && !past_all { None } else { pass };
+        return if (theirs && can_act || loses) && !past_all {
+            None
+        } else {
+            pass
+        };
     }
-    if prefs.stops == Stops::Always || way == Way::There {
+    if prefs.stops == Stops::Always || way == Way::There || loses || tapped && fleeting {
         return None;
     }
     if !can_act {

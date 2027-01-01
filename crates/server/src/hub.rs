@@ -4,7 +4,7 @@ use crate::config::Config;
 use crate::store::Store;
 use crate::worker::{self, Open, Worker};
 use online_protocol::{ErrorCode, Failure, Goodbye, Id, Options, CODE_LENGTH, CODE_LETTERS};
-use online_room::{Cards, Conn, Entry, Input, Output};
+use online_room::{Cards, Conn, Entry, Input, Output, Who};
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -95,12 +95,7 @@ impl Hub {
 
     /// Makes a room with this guest in it. `Ok(None)` if the room has told
     /// them itself why not.
-    pub async fn create(
-        self: &Arc<Self>,
-        guest: Guest,
-        name: String,
-        options: Options,
-    ) -> Result<Option<Way>, Failure> {
+    pub async fn create(self: &Arc<Self>, guest: Guest, who: Who, options: Options) -> Result<Option<Way>, Failure> {
         let mut rooms = self.rooms.lock().await;
         self.must_have_space(&rooms)?;
         let code = loop {
@@ -117,7 +112,7 @@ impl Hub {
             code: code.clone(),
             conn: guest.conn,
             id: guest.id,
-            name,
+            who,
             options,
         };
         let (answer, seated) = oneshot::channel();

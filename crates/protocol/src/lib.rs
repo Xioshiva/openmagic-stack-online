@@ -18,6 +18,8 @@ pub const MAX_MESSAGE: usize = 64 * 1024;
 pub const MAX_SEATS: usize = 6;
 /// Letters in a name.
 pub const MAX_NAME: usize = 24;
+/// Letters that say which character stands for a player.
+pub const MAX_FIGURE: usize = 40;
 /// Letters in one chat message.
 pub const MAX_TEXT: usize = 300;
 /// Card numbers in one `cards` request.
@@ -32,17 +34,44 @@ pub type Id = u64;
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Message {
     Welcome(Welcome),
-    Seated { room: String, seat: usize, token: String },
+    Seated {
+        room: String,
+        seat: usize,
+        token: String,
+    },
     Room(RoomView),
     Update(Box<GameView>),
-    Done { id: Id },
+    Done {
+        id: Id,
+    },
     Error(Failure),
-    Said { seat: usize, name: String, text: String },
-    Voice { seat: usize, level: f32 },
-    Signal { from: usize, data: Value },
-    Cards { cards: BTreeMap<u32, Value> },
-    Record { record: Box<rules_session::Record> },
-    Bye { code: Goodbye, message: String },
+    Said {
+        seat: usize,
+        name: String,
+        text: String,
+    },
+    Voice {
+        seat: usize,
+        level: f32,
+    },
+    /// For `attach`.
+    VoiceKey {
+        key: String,
+    },
+    Signal {
+        from: usize,
+        data: Value,
+    },
+    Cards {
+        cards: BTreeMap<u32, Value>,
+    },
+    Record {
+        record: Box<rules_session::Record>,
+    },
+    Bye {
+        code: Goodbye,
+        message: String,
+    },
 }
 
 impl Message {
@@ -59,6 +88,8 @@ pub struct Welcome {
     pub bots: Vec<String>,
     /// How many cards the server knows.
     pub cards: usize,
+    /// `all` with the real cards, `starter` with only the engine's own.
+    pub card_set: String,
     /// Whether making a room needs the server's key.
     pub key_needed: bool,
 }
@@ -71,7 +102,8 @@ pub struct RoomView {
     /// Counts the games in this room. 0 before the first one.
     pub game: u32,
     pub host: usize,
-    pub you: usize,
+    /// Nothing for a program that came with `attach`.
+    pub you: Option<usize>,
     pub options: Options,
     pub seats: Vec<SeatView>,
 }
@@ -90,6 +122,9 @@ pub enum SeatView {
     Free,
     Player {
         name: String,
+        /// Which character stands for them. Clients agree on what it means.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        figure: Option<String>,
         connected: bool,
         ready: bool,
         deck: Option<DeckView>,
@@ -100,6 +135,8 @@ pub enum SeatView {
     },
     Bot {
         name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        figure: Option<String>,
         bot: String,
         deck: Option<DeckView>,
     },
@@ -216,6 +253,14 @@ pub enum Goodbye {
     TooMany,
     /// The room broke.
     Broken,
+}
+
+impl Goodbye {
+    /// As it is written in messages.
+    pub fn name(self) -> String {
+        let name = serde_json::to_value(self).ok();
+        name.and_then(|n| n.as_str().map(str::to_string)).unwrap_or_default()
+    }
 }
 
 /// A message from the server, as far as a client has to understand it. The

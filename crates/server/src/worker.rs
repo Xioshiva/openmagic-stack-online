@@ -3,7 +3,7 @@
 
 use crate::config::{CardSet, Rooms};
 use online_protocol::{Failure, Id, Options};
-use online_room::{Cards, Conn, Input, Output, Random, Room, Saved};
+use online_room::{Cards, Conn, Input, Output, Random, Room, Saved, Who};
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, Write};
 use std::process::Stdio;
@@ -20,7 +20,7 @@ pub enum Open {
         code: String,
         conn: Conn,
         id: Option<Id>,
-        name: String,
+        who: Who,
         options: Options,
     },
     /// The text from [`Output::Save`].
@@ -61,9 +61,9 @@ fn work(cards: Cards, random: Random, open: Open, input: Receiver<Input>, mut ou
             code,
             conn,
             id,
-            name,
+            who,
             options,
-        } => Room::create(cards, random, now(), code, conn, id, &name, options),
+        } => Room::create(cards, random, now(), code, conn, id, who, options),
         Open::Load { text } => {
             let broken = |e: String| {
                 eprintln!("a saved room cannot go on: {e}");

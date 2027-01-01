@@ -31,6 +31,8 @@ pub enum SavedSeat {
     Free,
     Player {
         name: String,
+        #[serde(default)]
+        figure: Option<String>,
         /// SHA-256 of the token, in hexadecimal.
         token: String,
         deck: Option<SavedDeck>,
@@ -43,6 +45,8 @@ pub enum SavedSeat {
     },
     Bot {
         name: String,
+        #[serde(default)]
+        figure: Option<String>,
         bot: String,
         deck: SavedDeck,
     },

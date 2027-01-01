@@ -42,12 +42,27 @@ impl Cards {
     }
 }
 
+/// Who somebody wants to be.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Who {
+    pub name: String,
+    pub figure: Option<String>,
+}
+
 /// How somebody comes into the room.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Entry {
-    Join { name: String },
-    Resume { token: String, seen: usize },
+    Join(Who),
+    Resume {
+        token: String,
+        seen: usize,
+        game: Option<u32>,
+    },
+    /// A program that only tells who speaks.
+    Attach {
+        key: String,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

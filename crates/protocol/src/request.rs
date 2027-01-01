@@ -24,18 +24,31 @@ pub enum Request {
     },
     Create {
         name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        figure: Option<String>,
         #[serde(default)]
         options: Options,
     },
     Join {
         room: String,
         name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        figure: Option<String>,
     },
     Resume {
         room: String,
         token: String,
         #[serde(default)]
         seen: usize,
+        /// The game that `seen` is about. In another one, nothing was seen.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        game: Option<u32>,
+    },
+
+    /// For a program that hears everybody and only tells who speaks.
+    Attach {
+        room: String,
+        key: String,
     },
 
     Deck {
@@ -55,6 +68,11 @@ pub enum Request {
         list: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        figure: Option<String>,
+    },
+    Figure {
+        figure: Option<String>,
     },
     Free {
         seat: usize,
@@ -76,6 +94,8 @@ pub enum Request {
     Look {
         #[serde(default)]
         seen: usize,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        game: Option<u32>,
     },
     Prefs(Prefs),
     StandIn {
@@ -88,7 +108,11 @@ pub enum Request {
     },
     Voice {
         level: f32,
+        /// Whose voice. Only for a program that came with `attach`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seat: Option<usize>,
     },
+    VoiceKey {},
     Signal {
         to: usize,
         data: Value,

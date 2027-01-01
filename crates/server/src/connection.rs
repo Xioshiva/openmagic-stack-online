@@ -7,7 +7,7 @@ use flate2::{write::GzEncoder, Compression};
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
 use online_protocol::*;
-use online_room::{Conn, Entry, Input};
+use online_room::{Conn, Entry, Input, Who};
 use sha2::{Digest, Sha256};
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -164,6 +164,7 @@ impl Reader {
             formats: rules_formats::builtin(),
             bots: rules_bots::NAMES.iter().map(|n| n.to_string()).collect(),
             cards: self.hub.cards.db.len(),
+            card_set: self.hub.config.cards.name().into(),
             key_needed: self.hub.config.key.is_some(),
         }));
         Ok(())
@@ -201,9 +202,20 @@ impl Reader {
                 self.done(id);
                 return;
             }
-            (None, Request::Create { name, options }) => self.create(id, name, options).await,
-            (None, Request::Join { room, name }) => self.enter(id, &room, Entry::Join { name }).await,
-            (None, Request::Resume { room, token, seen }) => self.enter(id, &room, Entry::Resume { token, seen }).await,
+            (None, Request::Create { name, figure, options }) => self.create(id, Who { name, figure }, options).await,
+            (None, Request::Join { room, name, figure }) => {
+                self.enter(id, &room, Entry::Join(Who { name, figure })).await
+            }
+            (None, Request::Attach { room, key }) => self.enter(id, &room, Entry::Attach { key }).await,
+            (
+                None,
+                Request::Resume {
+                    room,
+                    token,
+                    seen,
+                    game,
+                },
+            ) => self.enter(id, &room, Entry::Resume { token, seen, game }).await,
             (None, _) => Err(Failure::new(ErrorCode::BadRequest, "you are in no room")),
         };
         match done {
@@ -212,7 +224,7 @@ impl Reader {
         }
     }
 
-    async fn create(&mut self, id: Option<Id>, name: String, options: Options) -> Result<Option<Way>, Failure> {
+    async fn create(&mut self, id: Option<Id>, who: Who, options: Options) -> Result<Option<Way>, Failure> {
         if !self.may_create {
             return Err(Failure::new(
                 ErrorCode::Key,
@@ -222,7 +234,7 @@ impl Reader {
         if !self.ticket.may_try() {
             return Err(too_many_tries());
         }
-        self.hub.create(self.guest(id), name, options).await
+        self.hub.create(self.guest(id), who, options).await
     }
 
     async fn enter(&mut self, id: Option<Id>, room: &str, entry: Entry) -> Result<Option<Way>, Failure> {
@@ -293,10 +305,9 @@ async fn write(
             Some(Out::Close(code, message)) => {
                 let text = Message::Bye { code, message }.to_json();
                 let _ = sent(sink.send(Frame::Text(text.into()))).await;
-                let frame = CloseFrame {
-                    code: 1000,
-                    reason: "".into(),
-                };
+                // Some libraries drop the last message when they read this.
+                let reason = code.name().into();
+                let frame = CloseFrame { code: 1000, reason };
                 let _ = sent(sink.send(Frame::Close(Some(frame)))).await;
                 break;
             }

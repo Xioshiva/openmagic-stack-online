@@ -40,9 +40,10 @@ Before you have a seat:
 | Request | Meaning |
 |---|---|
 | `hello` | The first message. `protocol` is 1. `client` is the name of your program, for the server's log. With `"gzip": true` you get long messages compressed, see below. `key` is the server's key, if it needs one for making rooms |
-| `create` | Make a room and sit in its first seat as the host. `name` is yours, `options` see below |
-| `join` | Take a free seat: `room`, `name`. Only before the game starts |
-| `resume` | Come back to your seat after a lost connection or a restart of the server: `room`, `token`, and `seen`, how many events of the running game you already have (0 if left out). If the seat is still connected elsewhere, that connection ends |
+| `create` | Make a room and sit in its first seat as the host. `name` is yours, `options` see below. `figure` if you like, see `figure` |
+| `join` | Take a free seat: `room`, `name`, and `figure` if you like. Only before the game starts |
+| `resume` | Come back to your seat after a lost connection or a restart of the server: `room`, `token`, `seen`, how many events of the game you already have (0 if left out), and `game`, which game that was. If another game is on meanwhile, you get all events of that one. If the seat is still connected elsewhere, that connection ends |
+| `attach` | For a program without a seat that tells who speaks: `room`, `key`, see [VOICE.md](VOICE.md) |
 
 In a room, before a game and after one:
 
@@ -50,8 +51,9 @@ In a room, before a game and after one:
 |---|---|
 | `deck` | Your deck: `list` is a text as in the engine's [FORMATS.md](https://github.com/Xioshiva/openmagic-stack/blob/main/docs/FORMATS.md). The error says what is wrong with it. `name` is for the others to read |
 | `ready` | `"ready": true` or `false`. You need a deck for it |
+| `figure` | Which character stands for you: `figure` is a text of at most 40 letters, such as `"otter"`, or `null`. The server does not look into it; it is for clients that show players as characters, so that everybody sees the same one |
 | `options` | Host: change `options`. With another format or clock, everybody has to say again that they are ready |
-| `bot` | Host: put a bot into a free seat or change one: `seat`, `bot` (a name from `welcome.bots`), `list`, and if you like `name` |
+| `bot` | Host: put a bot into a free seat or change one: `seat`, `bot` (a name from `welcome.bots`), `list`, and if you like `name` and `figure` |
 | `free` | Host: empty a `seat`, whoever sits there |
 | `start` | Host: begin. All players have to be ready and at least two seats taken. Free seats disappear, so look at `you` in the next `room` |
 
@@ -62,7 +64,7 @@ During a game:
 | `choose` | `revision` of the update that you are answering, and `option`, an index of its `decision.options`. `game` may say which game it is for |
 | `take_back` | `revision` |
 | `concede` | Give up |
-| `look` | Send me the game again, with the events after the first `seen` |
+| `look` | Send me the game again, with the events after the first `seen` (and `game`, as in `resume`) |
 | `prefs` | What the server may answer for you, see below |
 | `stand_in` | A bot decides for `seat` from now on: `bot` is its name, or `null` to stop that. Everybody can do it for their own seat. The host can do it for players who are not connected, or who have kept everybody waiting for two minutes. Whoever comes back with `resume` decides for themselves again |
 
@@ -72,6 +74,7 @@ At any time in a room:
 |---|---|
 | `say` | `text` for everybody, at most 300 characters |
 | `voice` | How loud you are speaking right now: `level` from 0 to 1, see [VOICE.md](VOICE.md) |
+| `voice_key` | Host: give me a new key for `attach`. The old one is worth nothing from then on |
 | `signal` | Pass `data` on to the client in seat `to`, for example to set up a voice connection between the two. The server does not look into it |
 | `record` | The game so far, for replays. Only after the game, because it holds all hidden cards |
 | `cards` | Definitions of `cards`, a list of up to 200 card numbers from views and events |
@@ -82,17 +85,18 @@ At any time in a room:
 
 | Message | Meaning |
 |---|---|
-| `welcome` | `protocol`, `server` (its version), `formats` (as the engine's `formats()`), `bots`, `cards` (how many it knows), `key_needed` (for making rooms) |
+| `welcome` | `protocol`, `server` (its version), `formats` (as the engine's `formats()`), `bots`, `cards` (how many it knows), `card_set` (`all` with the real cards, `starter` with only the engine's own), `key_needed` (for making rooms) |
 | `seated` | You have a seat: `room`, `seat`, `token`. Keep the token and show it to nobody. With it, `resume` gets you back |
 | `room` | The room as it is now, see below. Comes after every change |
 | `update` | The game as you see it. Comes after every change, and is the whole state, not a difference |
 | `done`, `error` | The answer to a request |
 | `said` | `seat`, `name`, `text` |
-| `voice` | `seat` speaks this loud now: `level` from 0 to 1 |
+| `voice` | `seat` speaks this loud now: `level` from 0 to 1. About yourself only if a program with `attach` said it |
+| `voice_key` | `key`: the answer to `voice_key` |
 | `signal` | `from`, `data`: what the client in that seat sent you |
 | `cards` | `cards`: definitions by number, as text. Numbers that do not exist are missing |
 | `record` | `record`: see SESSION.md |
-| `bye` | The server ends the connection: `code` and `message`. `taken_over`: your seat is connected elsewhere. `removed`: the host freed your seat. `left`: you left. `closing`: the server stops, come back later with `resume`. `too_slow`, `too_many`, `broken` |
+| `bye` | The server ends the connection: `code` and `message`. `taken_over`: your seat is connected elsewhere. `removed`: the host freed your seat. `left`: you left. `closing`: the server stops, come back later with `resume`. `too_slow`, `too_many`, `broken`. The code is also the reason in the WebSocket's close frame, because some libraries drop the last message when they read that. After `taken_over`, `removed` and `left`, do not come back by yourself |
 
 ### room
 
@@ -106,7 +110,7 @@ At any time in a room:
   "you": 1,
   "options": {"format": "commander", "seats": 4, "pace_ms": 400, "clock": {"free_s": 30, "reserve_s": 600}, "locked": false},
   "seats": [
-    {"kind": "player", "name": "Ann", "connected": true, "ready": true, "deck": {"name": "Cats", "cards": 100}, "stand_in": null, "left": false},
+    {"kind": "player", "name": "Ann", "figure": "otter", "connected": true, "ready": true, "deck": {"name": "Cats", "cards": 100}, "stand_in": null, "left": false},
     {"kind": "player", "name": "Ben", "connected": false, "ready": true, "deck": {"name": "", "cards": 100}, "stand_in": "rules", "left": false},
     {"kind": "bot", "name": "Bot", "bot": "rules", "deck": {"name": "", "cards": 100}},
     {"kind": "free"}
@@ -116,6 +120,7 @@ At any time in a room:
 
 - `phase` is `lobby`, `playing` or `over`. After a game you can go on in the same room: once all players are ready again, the host starts the next one, and
   `game` counts up. With a new `game`, `revision` and `seen` begin at 0.
+- `you` is your seat, or `null` for a program that came with `attach`. `figure` is missing if there is none.
 - In a game the seat is the player number of the engine.
 - `deck` is `null` until there is one. `left` is `true` for somebody who gave up their seat during this game.
 - A host who is away for a minute is followed by somebody who is there. Before and after a game, a player who is away for ten
@@ -155,11 +160,11 @@ of them goes to you and back, and a turn with six players takes many seconds. So
 
 | Field | Meaning | If left out |
 |---|---|---|
-| `stops` | When you are asked with priority. `always`. `possible`: whenever you could do something other than tapping for mana. `useful`: then too, but only in your main phases and after blocks, in the others' turns when they attack, after blocks and at their end, and when somebody else's spell or ability is on top of the stack | `always` |
+| `stops` | When you are asked with priority. `always`. `possible`: whenever you could do something other than tapping for mana. `useful`: then too, but only in your main phases and after blocks, in the others' turns when they attack, after blocks and at their end, and when somebody else's spell or ability is on top of the stack. Both also ask when mana would be lost at the end of the step that you could still use, or that you have just tapped for | `always` |
 | `stop_at` | Steps where you are always asked on an empty stack, in your own turns and in those of others | none |
 | `full_control` | Ask me everything, except how to pay mana | `false` |
 | `auto_pay` | Pay mana costs for me: `true` unless it costs life, `"always"` even then | `false` |
-| `skip` | Go on to this `step` of this `turn`, or to the next turn without `step`: pass and attack with nothing until then. It ends when somebody does something that you could answer, at a step from `stop_at`, and when you do something. With `"whatever_happens": true` only blocks and other decisions are still asked | `null` |
+| `skip` | Go on to this `step` of this `turn`, or to the next turn without `step`: pass and attack with nothing until then. You are still asked when somebody does something that you could answer, when mana would be lost, and at a step from `stop_at`. If you pass then, it goes on; if you do something else, it ends. With `"whatever_happens": true` only blocks and other decisions are still asked | `null` |
 
 The message replaces all earlier ones. It counts **from the next question on**: the server never answers a question that you have already
 been asked. So to skip, send `prefs` first and then `choose` with `pass`. Without `prefs`, the server asks you everything.
