@@ -66,9 +66,9 @@ static func prepare(with_client: OnlineClient) -> void:
 	await with_client.learn(with_client.cards.missing(with_client.update.view, with_client.events))
 
 
-## The client needs to have an `update` of a game already, see `prepare`. `old_times` are the Journal.times of this game,
-## if the program kept them.
-func _init(with_client: OnlineClient, old_times: Variant = null) -> void:
+## The client needs to have an `update` of a game already, see `prepare`. `kept` is what `to_keep` once said, if the
+## program was closed since then. What is about another game is left out.
+func _init(with_client: OnlineClient, kept := {}) -> void:
 	client = with_client
 	seat = client.seat
 	number = client.update.game
@@ -77,8 +77,14 @@ func _init(with_client: OnlineClient, old_times: Variant = null) -> void:
 	post.many = clampi(OnlineMessage.number(client.welcome, "cards"), 0, MOST_CARDS)
 	# With everything that happened before, for the log.
 	post.update = client.update.merged({"events": client.events}, true)
+	var same: bool = kept.get("game") == number
+	var times: Variant = kept.get("times") if same else null
+	# After a crash of the server, the same number may be another card.
+	var seen: Variant = JSON.to_native(kept.seen) if same and kept.has("seen") and OnlineMessage.number(kept, "events") <= client.seen else null
 	# Without them nobody knows any more when that was, unless the game has just begun.
-	super(post, setup_of(client), old_times if old_times else null if client.update.view.turn == 0 else [])
+	super(post, setup_of(client), times if times is Array and times else null if client.update.view.turn == 0 else [], seen)
+	if same and kept.get("answers") is Dictionary:
+		answers.read(kept.answers)
 	client.updated.connect(_on_updated)
 	client.room_changed.connect(_on_room_changed)
 	client.status_changed.connect(_on_status_changed)
@@ -91,6 +97,11 @@ static func setup_of(with_client: OnlineClient) -> Dictionary:
 		var about: Dictionary = with_client.room.seats[i] if i < with_client.room.get("seats", []).size() else {}
 		seats.append({"name": with_client.update.names[i], "bot": about.get("bot")})
 	return {"format": with_client.room.get("options", {}).get("format", ""), "seats": seats}
+
+
+## What the server does not know of this game and the player should have again, for OnlineSeat.keep.
+func to_keep() -> Dictionary:
+	return {"game": number, "times": journal.times, "answers": answers.all, "seen": JSON.from_native(journal.seen), "events": client.seen}
 
 
 # ---- Asking the server ----
@@ -187,7 +198,7 @@ func _on_updated(update: Dictionary) -> void:
 	update.wanted = client.cards.missing(update.view, update.events)
 	client.learn(update.wanted)
 	if update.anew:
-		_begin_anew()
+		_begin_anew(update.went_back)
 		_news.clear()
 	# Nothing new, such as after coming back. What the player plans stays.
 	if _begun and not running and not update.anew and update.events.is_empty() and update.revision == state.revision:
@@ -199,10 +210,11 @@ func _on_updated(update: Dictionary) -> void:
 
 
 ## The server tells everything from the beginning.
-func _begin_anew() -> void:
+func _begin_anew(went_back: bool) -> void:
 	log.clear()
 	# It keeps the times of what is told once more.
-	journal = Journal.new(engine, journal.times.filter(func(one: Array) -> bool: return one[0] <= client.seen))
+	var times := journal.times.filter(func(one: Array) -> bool: return one[0] <= client.seen)
+	journal = Journal.new(engine, times, {} if went_back else journal.seen)
 	_seen = 0
 	table_turn = 0
 	_had_turn.clear()
