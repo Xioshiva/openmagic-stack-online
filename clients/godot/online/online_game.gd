@@ -30,6 +30,8 @@ var _wished := {}
 var _wished_at := 0
 ## Nothing is shown before `run`, because the table may still be set.
 var _begun := false
+## The question that the player has to answer. Changed settings count from the next one on.
+var _asked: Variant = null
 
 
 ## Takes the place of the RulesEngine for TableGame: it answers with what the server sent.
@@ -64,8 +66,9 @@ static func prepare(with_client: OnlineClient) -> void:
 	await with_client.learn(with_client.cards.missing(with_client.update.view, with_client.events))
 
 
-## The client needs to have an `update` of a game already, see `prepare`.
-func _init(with_client: OnlineClient) -> void:
+## The client needs to have an `update` of a game already, see `prepare`. `old_times` are the Journal.times of this game,
+## if the program kept them.
+func _init(with_client: OnlineClient, old_times: Variant = null) -> void:
 	client = with_client
 	seat = client.seat
 	number = client.update.game
@@ -74,8 +77,8 @@ func _init(with_client: OnlineClient) -> void:
 	post.many = clampi(OnlineMessage.number(client.welcome, "cards"), 0, MOST_CARDS)
 	# With everything that happened before, for the log.
 	post.update = client.update.merged({"events": client.events}, true)
-	# Nobody knows any more when that was, unless the game has just begun.
-	super(post, setup_of(client), null if client.update.view.turn == 0 else [])
+	# Without them nobody knows any more when that was, unless the game has just begun.
+	super(post, setup_of(client), old_times if old_times else null if client.update.view.turn == 0 else [])
 	client.updated.connect(_on_updated)
 	client.room_changed.connect(_on_room_changed)
 	client.status_changed.connect(_on_status_changed)
@@ -97,6 +100,7 @@ func ask(request: Dictionary, tell := true) -> bool:
 	if request.type == "look":
 		return super(request, tell)
 	problem = _trouble()
+	_asked = null
 	_send(request.duplicate())
 	return false
 
@@ -237,10 +241,38 @@ func _show(update: Dictionary) -> bool:
 	(engine as Mailbox).update = update
 	var visible := super.ask({"type": "look"}, false)
 	problem = _trouble()
+	_know_trigger()
 	# All the log is new then, but nothing of it happened now.
 	if not update.anew:
 		changed.emit(update.events)
 	return visible
+
+
+## The server passes for the player, so a trigger can be gone from the stack before anybody here saw it there. When it asks
+## something, the words on its card tell what it does.
+func _know_trigger() -> void:
+	if state.decision == null or not details_of(state.decision).get("triggered", false):
+		return
+	var source: Variant = details_of(state.decision).get("source")
+	if answers.about(state.decision, state.view, whose()).get("text", "") or not source is int:
+		return
+	var card := _card_of(source)
+	var lines := Array(OnlineMessage.words(card, "text").split("\n"))
+	var fitting := lines.filter(func(line: String) -> bool: return " may " in line)
+	if card.get("name"):
+		answers.follow([{"id": -2, "source": source, "name": card.name, "text": fitting[0] if fitting.size() == 1 else "\n".join(lines)}], state.view.stack)
+
+
+## The definition of what this object is, or was before it went elsewhere.
+func _card_of(id: int) -> Dictionary:
+	var number: Variant = permanent(id).get("card")
+	for i in range(client.events.size() - 1, -1, -1):
+		if number is int:
+			break
+		var about: Dictionary = client.events[i].event
+		if id in [about.get("old"), about.get("new"), about.get("token")]:
+			number = about.get("card")
+	return client.cards.definition(number) if number is int else {}
 
 
 func _show_next(with_pause := true) -> void:
@@ -280,12 +312,15 @@ func run() -> void:
 		elif is_over() or problem and client.status == OnlineClient.Status.SEATED:
 			break
 		elif state.decision != null and not _is_played_by_bot(seat):
-			# The server asks less often than that, but it did not know the settings at the first question.
-			var option: Variant = auto_choice()
+			# The server asks less often than that, but it did not know the settings at the first question, and it knows
+			# nothing of what the player always answers to triggered abilities.
+			var option: Variant = auto_choice() if state.decision != _asked else null
 			if option == null:
+				_asked = state.decision
 				break
 			ask({"type": "choose", "revision": state.revision, "option": option.index})
 		else:
+			_asked = null
 			if Time.get_ticks_msec() - _wished_at > LOOK_AGAIN:
 				_tell_settings()
 			await client.get_tree().process_frame

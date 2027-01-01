@@ -18,7 +18,7 @@ func run(arguments: PackedStringArray) -> void:
 	_port = 7800 + OS.get_process_id() % 90
 	if not check(FileAccess.file_exists(_server), "the first argument has to be the server"):
 		return
-	for one: Callable in [_two_play_and_one_gets_lost, _four_with_bots, _wrong_ones, _settings_and_skipping, _fights_on_the_table, _the_server_restarts]:
+	for one: Callable in [_two_play_and_one_gets_lost, _four_with_bots, _wrong_ones, _settings_and_skipping, _fights_on_the_table, _triggers_that_ask_again, _the_server_restarts]:
 		if _only and not one.get_method().trim_prefix("_") in _only:
 			continue
 		var since := Time.get_ticks_msec()
@@ -357,6 +357,70 @@ func _settings_and_skipping() -> void:
 	check(ann.state.view.players[0].mana[4] == lands - 1 and ann.free_mana().size() == 1, "one is taken back: %s" % [ann.state.view.players[0].mana])
 	games[1].close()
 	_end(players, games)
+
+
+## The server knows nothing of what a player always answers, or that triggers go on the stack by themselves. So the client
+## answers that. Ann casts all she can, and says once what she always wants.
+func _triggers_that_ask_again() -> void:
+	_start_server(["--no-data"])
+	var counts := {}
+	for way: String in ["asks", "remembers"]:
+		var players := await _room(["Ann", "Ben"], {"format": "open", "seats": 2, "pace_ms": 0}, ["24 Plains\n12 Soul's Attendant\n12 Mentor of the Meek\n12 Soul Warden"])
+		if players[0].welcome.get("card_set") != "all":
+			print("  this server has no cards for it")
+			return _end(players, [])
+		var games := await _begin(players, {"order_triggers": way == "remembers"})
+		_keep_casting(games[1])
+		counts[way] = await _count_questions(games[0], way == "remembers")
+		_end(players, games)
+	check(counts.asks.get("order_triggers", 0) > 0 and not counts.remembers.has("order_triggers"), "who orders the triggers: %s" % counts)
+	check(counts.asks.get("again", 0) > 5 and counts.remembers.get("again", 0) in [2, 3, 4], "how often triggers ask: %s" % counts)
+
+
+func _count_questions(game: OnlineGame, remembers: bool) -> Dictionary:
+	var asked := {}
+	await game.run()
+	# However the cards fall: until there were enough questions, or two answers and then some turns without a question.
+	var enough := func() -> bool: return game.answers.all.size() > 1 and game.state.view.turn > 11 if remembers \
+		else asked.has("order_triggers") and asked.get("again", 0) > 5
+	while not game.is_over() and not enough.call() and game.state.view.turn < 40 and check(game.problem == "", "a game with triggers: " + game.problem):
+		var kind := TableGame.kind_of(game.state.decision)
+		asked[kind] = asked.get(kind, 0) + 1
+		if kind == "order_triggers" and asked[kind] == 1:
+			# Other settings count from the next question on.
+			game.settings.order_triggers = true
+			await game.run()
+			check(game.my_turn_to_choose() and TableGame.kind_of(game.state.decision) == kind, "the question on the table stays")
+			game.settings.order_triggers = false
+		var again := game.asks_again()
+		if again:
+			asked.again = asked.get("again", 0) + 1
+			check(game.answers.of(again.key) == "", "no trigger asks that has its answer")
+			check("may " in again.text.to_lower(), "it is known what the trigger does: %s" % game.state.decision.question)
+			if remembers:
+				await game.always(again.ways[0])
+				continue
+		await _cast(game)
+	return asked
+
+
+func _keep_casting(game: OnlineGame) -> void:
+	await game.run()
+	while not game.closed and not game.is_over():
+		if game.my_turn_to_choose():
+			await _cast(game)
+		else:
+			await get_tree().process_frame
+
+
+## One land stays for triggers that want mana.
+func _cast(game: TableGame) -> void:
+	var lands: int = game.state.view.battlefield.filter(func(c: Dictionary) -> bool: return c.now.controller == game.seat and "land" in c.now.types and not c.tapped).size()
+	for o: Dictionary in game.state.decision.options:
+		if TableGame.choice_of(o) in ["play_land", "auto_pay", "yes"] or lands > 1 and TableGame.choice_of(o) == "cast":
+			await game.choose(o)
+			return
+	await _pass(game)
 
 
 ## Plays a land if there is one, so that the hand does not grow, and passes.

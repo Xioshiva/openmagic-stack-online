@@ -7,6 +7,9 @@ func run(_arguments: PackedStringArray) -> void:
 	_know_cards()
 	_measure_voices()
 	_move_mouths()
+	_count_chat_lines()
+	_go_back_in_time()
+	_keep_a_seat()
 	await _turn_on_a_microphone()
 
 
@@ -46,7 +49,91 @@ func _read_messages() -> void:
 	for one: Array in [["example.org", "ws://example.org:7777/play"], [" ws://10.0.0.5:80 ", "ws://10.0.0.5:80/play"], ["https://cards.example.org/", "wss://cards.example.org/play"],
 			["wss://a.b/x/play", "wss://a.b/x/play"], ["[::1]", "ws://[::1]:7777/play"], ["http://[::1]:9", "ws://[::1]:9/play"], ["", ""]]:
 		check(OnlineClient.address_of(one[0]) == one[1], "the address of %s is %s" % [one[0], OnlineClient.address_of(one[0])])
-	check(OnlineClient._told_before([1, 2, 3], [2, 3, 4]) == 2 and OnlineClient._told_before([1, 2], [3]) == 0 and OnlineClient._told_before([], [3]) == 0, "chat lines that come again")
+
+
+func _count_chat_lines() -> void:
+	var client := OnlineClient.new()
+	var said := []
+	client.said.connect(func(_seat: int, _who: String, text: String) -> void: said.append(text))
+	var tell := func(numbers: Array) -> void:
+		client._receive({"type": "seated", "room": "A", "seat": 0, "token": "x"})
+		for n: int in numbers:
+			client._receive({"type": "said", "number": n, "seat": 0, "name": "Ann", "text": str(n)})
+		client._receive({"type": "room"})
+	tell.call([1, 2, 3])
+	tell.call([2, 3, 4])
+	check(said == ["1", "2", "3", "4"] and client.chat.size() == 4, "lines that come again are left out: %s" % [said])
+	# A server that lost its last moments counts from there.
+	tell.call([1, 2])
+	client._receive({"type": "said", "number": 3, "text": "3 again"})
+	check(said.slice(4) == ["3 again"], "and new ones are not: %s" % [said])
+	client.free()
+
+
+func _go_back_in_time() -> void:
+	var client := OnlineClient.new()
+	var back := []
+	client.updated.connect(func(update: Dictionary) -> void: back.append([update.anew, update.went_back, update.events.size()]))
+	var event := {"event": {"type": "x"}, "text": null}
+	var tell := func(seen: int, events: int) -> void:
+		client._take_update({"game": 1, "seen": seen, "events": range(events).map(func(_i: int) -> Dictionary: return event)})
+	tell.call(3, 3)
+	tell.call(5, 2)
+	# The server crashed, and its game is older than what we know.
+	tell.call(4, 0)
+	check(back.size() == 2 and client._anew == OnlineClient.ASKED, "then the client asks for everything")
+	tell.call(4, 4)
+	tell.call(5, 1)
+	check(back == [[false, false, 3], [false, false, 2], [true, true, 4], [false, false, 1]], "and says so: %s" % [back])
+	client.free()
+
+
+## Only one file holds the token, and only for as long as it is worth something.
+func _keep_a_seat() -> void:
+	var usual := OnlineSeat.file
+	OnlineSeat.file = "user://test_seat.json"
+	DirAccess.remove_absolute(OnlineSeat.file)
+	var client := OnlineClient.new()
+	client._address = "ws://example.org:7777/play"
+	OnlineSeat.follow(client)
+	check(not OnlineSeat.keep(client) and OnlineSeat.kept() == {}, "without a seat there is nothing to keep")
+	client._receive({"type": "seated", "room": "A", "seat": 1, "token": "secret"})
+	var seats := [{"kind": "player"}, {"kind": "player"}]
+	client._receive({"type": "room", "phase": "lobby", "you": 1, "seats": seats})
+	check(not FileAccess.file_exists(OnlineSeat.file), "nothing is written before a game")
+	client._receive({"type": "room", "phase": "playing", "you": 1, "seats": seats})
+	check(OnlineSeat.kept() == {"address": "ws://example.org:7777/play", "room": "A", "seat": 1, "token": "secret"}, "the seat is kept during a game")
+	if OS.get_name() != "Windows":
+		check(FileAccess.get_unix_permissions(OnlineSeat.file) == FileAccess.UNIX_READ_OWNER | FileAccess.UNIX_WRITE_OWNER, "nobody else may read it")
+	OnlineSeat.keep(client, {"answers": {"a": 1}})
+	OnlineSeat.keep(client)
+	check(OnlineSeat.kept().get("answers") == {"a": 1}, "with what else was kept")
+	client._receive({"type": "seated", "room": "B", "seat": 1, "token": "other"})
+	OnlineSeat.keep(client)
+	check(OnlineSeat.kept().token == "other" and not OnlineSeat.kept().has("answers"), "until it is another seat")
+	client._token = "third"
+	client._give_up("left", "")
+	check(OnlineSeat.kept().token == "other", "leaving a room does not forget the seat in another one")
+	client._token = "other"
+	client.status = OnlineClient.Status.SEATED
+	client._receive({"type": "room", "phase": "over", "you": 1, "seats": seats})
+	check(not FileAccess.file_exists(OnlineSeat.file) and client.seat_to_keep().token == "other", "it is gone when the game is over, but the client still knows the seat")
+	for code: String in ["token", "no_room", "left", "removed"]:
+		client._token = "secret"
+		OnlineSeat.keep(client)
+		client._give_up(code, "")
+		check(not FileAccess.file_exists(OnlineSeat.file) and client.seat_to_keep().is_empty(), "and after " + code)
+	client._token = "secret"
+	OnlineSeat.keep(client)
+	client._give_up("lost", "")
+	check(FileAccess.file_exists(OnlineSeat.file), "but not after a lost connection")
+	for odd: String in ["", "[]", "{\"token\": 3}", "{"]:
+		FileAccess.open(OnlineSeat.file, FileAccess.WRITE).store_string(odd)
+		check(OnlineSeat.kept() == {}, "an odd file holds no seat: " + odd)
+	OnlineSeat.forget(client)
+	check(not FileAccess.file_exists(OnlineSeat.file), "and is no reason to keep it")
+	OnlineSeat.file = usual
+	client.free()
 
 
 func _know_cards() -> void:

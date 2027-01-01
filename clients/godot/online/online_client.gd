@@ -10,6 +10,7 @@ signal status_changed(now: Status)
 ## The room as in the protocol, with all its fields. Also in `room`.
 signal room_changed(room: Dictionary)
 ## The game went on. `update.events` are those that did not come before. Also in `update`, and all events so far in `events`.
+## `update.anew`: all events came once more. `update.went_back`: because the server crashed and lost the last moments.
 signal updated(update: Dictionary)
 signal said(seat: int, who: String, text: String)
 ## Somebody speaks this loud now, from 0 to 1.
@@ -20,6 +21,8 @@ signal signalled(from: int, data: Variant)
 signal failed(code: String, message: String)
 ## The connection is over and does not come back by itself. `code` is one of `bye`, one of an error, or "lost".
 signal ended(code: String, message: String)
+## The seat is gone for good: given up, taken away, or its token fits nothing any more. `seat_to_keep` is empty after this.
+signal seat_lost
 
 ## READY: connected, without a seat. RETURNING: the connection was lost, and this tries to get the seat back.
 enum Status {OFF, CONNECTING, READY, SEATED, RETURNING}
@@ -32,6 +35,8 @@ const OUTBOX := 256 * 1024
 const MOST_WAITING := 8192
 ## Goodbyes after which nobody should come back by themselves.
 const FOR_GOOD: Array[String] = ["taken_over", "removed", "left"]
+## What says that the token is worth nothing any more.
+const WORTHLESS: Array[String] = ["left", "removed", "no_room", "token"]
 ## Answers to `resume` that another try may change.
 const TRY_AGAIN: Array[String] = ["lost", "too_fast", "full", "broken"]
 ## Seconds between the tries to come back. The last one repeats.
@@ -62,7 +67,7 @@ var events: Array = []
 var seen := 0
 ## When it came, in milliseconds.
 var update_at := 0
-## [{seat, who, text}]
+## The last lines: [{number, seat, who, text}]
 var chat: Array[Dictionary] = []
 var cards := OnlineCards.new()
 ## Why the connection is over, for the player.
@@ -83,12 +88,15 @@ var _turn := 0
 var _bye := {}
 ## The player gave up the seat, so the end of the connection is no surprise.
 var _leaves := false
-## Lines of the chat from before, while the server tells them again.
-var _old_chat: Array[Dictionary] = []
+## The number of the newest line of the chat. After coming back, the server tells the last ones again. Until the room
+## comes, these are of them, and `_told` is the highest number among them.
+var _heard := 0
 var _hears_again := false
+var _told := 0
 ## Whether all events of this game were asked for once more, and whether the server said yes.
 enum {NO, ASKED, COMING}
 var _anew := NO
+var _went_back := false
 var _record := ""
 var _learning := {}  # card number: true
 
@@ -173,6 +181,8 @@ func come_back(kept: Dictionary) -> Dictionary:
 	_token = OnlineMessage.words(kept, "token")
 	answer = await _resume()
 	if answer.type == "error":
+		if answer.code in WORTHLESS:
+			seat_lost.emit()
 		_token = ""
 	return answer
 
@@ -182,6 +192,8 @@ func leave() -> void:
 	if status == Status.SEATED:
 		_leaves = true
 		await ask({"type": "leave"})
+		seat_lost.emit()
+		_token = ""
 	close()
 
 
@@ -236,6 +248,7 @@ func _forget_seat() -> void:
 	room = {}
 	_forget_game()
 	chat.clear()
+	_heard = 0
 	why = ""
 
 
@@ -383,6 +396,9 @@ func _lost() -> void:
 func _give_up(code: String, message: String) -> void:
 	why = message if message else code
 	_drop()
+	if code in WORTHLESS:
+		seat_lost.emit()
+		_token = ""
 	status = Status.OFF
 	ended.emit(code, why)
 
@@ -460,19 +476,16 @@ func _sit_down(message: Dictionary) -> void:
 	_code = OnlineMessage.words(message, "room", _code)
 	_token = OnlineMessage.words(message, "token", _token)
 	seat = OnlineMessage.number(message, "seat")
-	# The server now tells the last lines of the chat again.
-	_old_chat = chat
-	chat = []
 	_hears_again = true
+	_told = 0
 	status = Status.SEATED
 
 
 func _take_room(now: Dictionary) -> void:
 	if _hears_again:
 		_hears_again = false
-		for line in chat.slice(_told_before(_old_chat, chat)):
-			said.emit(line.seat, line.who, line.text)
-		_old_chat = []
+		# It may be lower than before, if the server lost its last moments.
+		_heard = _told
 	if now.you < 0 or now.you >= now.seats.size():
 		return
 	room = now
@@ -480,21 +493,17 @@ func _take_room(now: Dictionary) -> void:
 	room_changed.emit(now)
 
 
-## How many lines at the beginning of `now` are the last ones of `before`.
-static func _told_before(before: Array, now: Array) -> int:
-	for many in range(mini(before.size(), now.size()), 0, -1):
-		if before.slice(-many) == now.slice(0, many):
-			return many
-	return 0
-
-
 func _hear(message: Dictionary) -> void:
-	var line := {"seat": OnlineMessage.number(message, "seat", -1), "who": OnlineMessage.words(message, "name"), "text": OnlineMessage.words(message, "text")}
+	var number := OnlineMessage.number(message, "number", _heard + 1)
+	_told = maxi(_told, number)
+	if number <= _heard:
+		return
+	_heard = number
+	var line := {"number": number, "seat": OnlineMessage.number(message, "seat", -1), "who": OnlineMessage.words(message, "name"), "text": OnlineMessage.words(message, "text")}
 	chat.append(line)
 	if chat.size() > CHAT:
 		chat.pop_front()
-	if not _hears_again:
-		said.emit(line.seat, line.who, line.text)
+	said.emit(line.seat, line.who, line.text)
 
 
 ## Every update holds the whole state, and what happened since the last one. After coming back, some of that may be known
@@ -507,11 +516,13 @@ func _take_update(now: Dictionary) -> void:
 	# Either the server left out old events because there are too many, or it counted those of another game. If it has
 	# fewer than we do, it lost the last moments of the game. So all of it once more.
 	if _anew == NO and (first > seen or now.seen < seen):
+		_went_back = now.seen < seen
 		_ask_anew()
 		return
 	if _anew == ASKED and first > 0:
 		return
 	now.anew = _anew != NO
+	now.went_back = now.anew and _went_back
 	_anew = NO
 	now.events = now.events.slice(clampi(seen - first, 0, now.events.size()))
 	seen = now.seen
