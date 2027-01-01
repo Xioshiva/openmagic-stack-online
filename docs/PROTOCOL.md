@@ -148,6 +148,13 @@ You never have to ask for updates. If you are slow, you get fewer of them: the s
 last one has left, with all `events` since then. `seen` minus the number of `events` is how many events came before; if that is more than
 you have, the server left out the oldest ones.
 
+Two things to be ready for:
+
+- When a game ends, `room` with the phase `over` can come before the last `update`. Go by the update's `game`.
+- A server that keeps rooms on its disk writes a running game every 15 seconds. After a crash the game can be that much
+  older than what you saw. You notice it after `resume`: `seen` is lower than what you have. Then forget the events
+  after it and tell the player.
+
 ## What the server may answer for you
 
 The rules offer a choice at nearly every step, to every player. If your program answers the boring ones itself, each
