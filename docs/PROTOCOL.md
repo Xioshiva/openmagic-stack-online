@@ -63,7 +63,7 @@ During a game:
 |---|---|
 | `choose` | `revision` of the update that you are answering, and `option`, an index of its `decision.options`. `game` may say which game it is for |
 | `take_back` | `revision` |
-| `concede` | Give up |
+| `concede` | Give up. In a game within the game (`view.within`, Shahrazad) you only give up that one |
 | `look` | Send me the game again, with the events after the first `seen` (and `game`, as in `resume`) |
 | `prefs` | What the server may answer for you, see below |
 | `stand_in` | A bot decides for `seat` from now on: `bot` is its name, or `null` to stop that. Everybody can do it for their own seat. The host can do it for players who are not connected, or who have kept everybody waiting for two minutes. Whoever comes back with `resume` decides for themselves again |
@@ -79,7 +79,7 @@ At any time in a room:
 | `record` | The game so far, for replays. Only after the game, because it holds all hidden cards |
 | `cards` | Definitions of `cards`, a list of up to 200 card numbers from views and events |
 | `ping` | Nothing, to test the connection. Give it an `id` |
-| `leave` | Give up your seat for good. During a game you concede with it. The connection ends |
+| `leave` | Give up your seat for good. During a game you concede with it, also the outer one in a game within the game. The connection ends |
 
 ## Messages from the server
 

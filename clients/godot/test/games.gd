@@ -111,7 +111,9 @@ func _play(game: OnlineGame, until_when := Callable()) -> void:
 		else:
 			var lands := options.filter(func(o: Dictionary) -> bool: return TableGame.choice_of(o) == "play_land")
 			await game.choose(lands[0] if lands else options[(step * PICK) % options.size()])
-		check(game.problem == "" or until_when and until_when.call(), "%d: %s" % [game.seat, game.problem])
+		# A test may have cut the line just now. The game has to go on once it is back, see above.
+		var away := game.client.status == OnlineClient.Status.RETURNING
+		check(game.problem == "" or away or until_when and until_when.call(), "%d: %s" % [game.seat, game.problem])
 		step += 1
 
 func _fight(game: OnlineGame, step: int) -> void:

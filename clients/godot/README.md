@@ -118,9 +118,8 @@ They take about 20 seconds and use ports from 7800 to 7899. The microphone itsel
 
 ## What the 3D table has to change
 
-All of this is done on the branch `claude/project-thread-hww4h1` of openmagic-stack-3d-table, made against its commit 29a50a5, and in
-the pull request from there. Its folder `online/` is a copy of the one here: change it here, and copy it. `test/online.gd` there plays over
-a server with the whole table, without a picture. This list is for other tables, and for whoever looks at the change.
+The table of openmagic-stack-3d-table has all of this. Its folder `online/` is a copy of the one here: change it here, and copy it.
+`test/online.gd` there plays over a server with the whole table, without a picture. This list is for other tables.
 
 **project.godot**: `driver/enable_input=true` under `[audio]`, for the microphone.
 
