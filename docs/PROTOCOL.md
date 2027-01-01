@@ -52,7 +52,7 @@ In a room, before a game and after one:
 | `deck` | Your deck: `list` is a text as in the engine's [FORMATS.md](https://github.com/Xioshiva/openmagic-stack/blob/main/docs/FORMATS.md). The error says what is wrong with it. `name` is for the others to read |
 | `ready` | `"ready": true` or `false`. You need a deck for it |
 | `figure` | Which character stands for you: `figure` is a text of at most 40 letters, such as `"otter"`, or `null`. The server does not look into it; it is for clients that show players as characters, so that everybody sees the same one |
-| `options` | Host: change `options`. With another format or clock, everybody has to say again that they are ready |
+| `options` | Host: change `options`. Send only what should change; the rest stays. With another format or clock, everybody has to say again that they are ready |
 | `bot` | Host: put a bot into a free seat or change one: `seat`, `bot` (a name from `welcome.bots`), `list`, and if you like `name` and `figure` |
 | `free` | Host: empty a `seat`, whoever sits there |
 | `start` | Host: begin. All players have to be ready and at least two seats taken. Free seats disappear, so look at `you` in the next `room` |
@@ -90,7 +90,7 @@ At any time in a room:
 | `room` | The room as it is now, see below. Comes after every change |
 | `update` | The game as you see it. Comes after every change, and is the whole state, not a difference |
 | `done`, `error` | The answer to a request |
-| `said` | `seat`, `name`, `text` |
+| `said` | `seat`, `name`, `text`, and `number`, which counts the lines of the room. After `seated` the last 30 lines come again, so leave out those whose number you have |
 | `voice` | `seat` speaks this loud now: `level` from 0 to 1. About yourself only if a program with `attach` said it |
 | `voice_key` | `key`: the answer to `voice_key` |
 | `signal` | `from`, `data`: what the client in that seat sent you |

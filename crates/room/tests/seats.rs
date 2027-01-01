@@ -66,7 +66,7 @@ fn the_lobby() {
     for request in [
         Request::Start {},
         Request::Options {
-            options: options("open", 4),
+            options: options("open", 4).into(),
         },
         Request::Free { seat: 2 },
         Request::Bot {
@@ -83,7 +83,7 @@ fn the_lobby() {
         t.ask(
             1,
             Request::Options {
-                options: options("open", 2)
+                options: options("open", 2).into()
             }
         ),
         Err(ErrorCode::BadRequest)
@@ -92,7 +92,7 @@ fn the_lobby() {
         t.ask(
             1,
             Request::Options {
-                options: options("nothing", 3)
+                options: options("nothing", 3).into()
             }
         ),
         Err(ErrorCode::BadRequest)
@@ -138,7 +138,7 @@ fn the_lobby() {
     t.ask(
         1,
         Request::Options {
-            options: options("commander", 3),
+            options: options("commander", 3).into(),
         },
     )
     .unwrap();
@@ -147,7 +147,7 @@ fn the_lobby() {
     t.ask(
         1,
         Request::Options {
-            options: options("open", 3),
+            options: options("open", 3).into(),
         },
     )
     .unwrap();
@@ -494,6 +494,7 @@ fn talking() {
     )
     .unwrap();
     assert_eq!(t[2].other.last().unwrap()["text"], "hello there");
+    assert_eq!(t[2].other.last().unwrap()["number"], 1);
     assert_eq!(
         t.ask(1, Request::Say { text: " \n ".into() }),
         Err(ErrorCode::BadRequest)

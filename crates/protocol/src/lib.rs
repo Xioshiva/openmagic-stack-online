@@ -49,6 +49,8 @@ pub enum Message {
         seat: usize,
         name: String,
         text: String,
+        /// Counts the lines of a room, so that nobody shows one twice.
+        number: u64,
     },
     Voice {
         seat: usize,

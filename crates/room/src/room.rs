@@ -46,6 +46,8 @@ pub struct Room {
     seats: Vec<Seat>,
     running: Option<Running>,
     chat: VecDeque<String>,
+    /// How many chat lines there were.
+    said: u64,
     ears: Option<Ears>,
     now: u64,
     /// Since when nobody is connected.
@@ -185,6 +187,7 @@ impl Room {
             seats: vec![],
             running: None,
             chat: VecDeque::new(),
+            said: 0,
             ears: None,
             now,
             empty_since: None,
@@ -266,6 +269,7 @@ impl Room {
             seats: saved.seats.into_iter().map(seat).collect(),
             running,
             chat: VecDeque::new(),
+            said: saved.said,
             ears: None,
             now,
             empty_since: Some(now),
@@ -751,10 +755,10 @@ impl Room {
         Ok(options)
     }
 
-    fn set_options(&mut self, seat: usize, options: Options) -> Outcome {
+    fn set_options(&mut self, seat: usize, changes: Changes) -> Outcome {
         self.must_host(seat)?;
         self.must_wait()?;
-        let options = self.checked(options)?;
+        let options = self.checked(changes.onto(&self.options))?;
         let taken = self.seats.iter().filter(|s| !matches!(s, Seat::Free)).count();
         if options.seats < taken {
             return fail(ErrorCode::BadRequest, format!("{taken} seats are taken"));
@@ -1180,7 +1184,15 @@ impl Room {
         let now = self.now;
         self.player(seat).chat.take(CHAT_LINES, now, 1.0)?;
         let name = self.player(seat).name.clone();
-        let text = Message::Said { seat, name, text }.to_json();
+        self.said += 1;
+        let number = self.said;
+        let said = Message::Said {
+            seat,
+            name,
+            text,
+            number,
+        };
+        let text = said.to_json();
         self.chat.push_back(text.clone());
         if self.chat.len() > CHAT {
             self.chat.pop_front();
@@ -1573,6 +1585,7 @@ impl Room {
             options: self.options.clone(),
             seats: seats.collect(),
             record: self.running.as_ref().and_then(Running::record),
+            said: self.said,
             reserve: clock.map(|c| c.view(self.now).reserve_ms),
         };
         // A room that cannot be written down goes on without.

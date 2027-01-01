@@ -60,7 +60,7 @@ pub enum Request {
         ready: bool,
     },
     Options {
-        options: Options,
+        options: Changes,
     },
     Bot {
         seat: usize,
@@ -199,6 +199,54 @@ impl Options {
     }
 }
 
+/// What the host wants to be different in the [`Options`]. What is left out stays.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Changes {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub format: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seats: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pace_ms: Option<u64>,
+    /// `Some(None)`, which is `null` in a message, takes the clock away.
+    #[serde(deserialize_with = "given", skip_serializing_if = "Option::is_none")]
+    pub clock: Option<Option<Clock>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub locked: Option<bool>,
+}
+
+/// Something that is there, even if it is `null`.
+fn given<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(d: D) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
+}
+
+impl Changes {
+    /// These options with the changes made.
+    pub fn onto(self, old: &Options) -> Options {
+        let old = old.clone();
+        Options {
+            format: self.format.unwrap_or(old.format),
+            seats: self.seats.unwrap_or(old.seats),
+            pace_ms: self.pace_ms.unwrap_or(old.pace_ms),
+            clock: self.clock.unwrap_or(old.clock),
+            locked: self.locked.unwrap_or(old.locked),
+        }
+    }
+}
+
+impl From<Options> for Changes {
+    fn from(o: Options) -> Self {
+        Changes {
+            format: Some(o.format),
+            seats: Some(o.seats),
+            pace_ms: Some(o.pace_ms),
+            clock: Some(o.clock),
+            locked: Some(o.locked),
+        }
+    }
+}
+
 /// A time limit, in seconds.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -275,6 +323,13 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    impl Request {
+        fn to_json_for_tests(&self) -> String {
+            let (id, request) = (None, self.clone());
+            Numbered { id, request }.to_json()
+        }
+    }
+
     fn read(v: Value) -> Result<Numbered, Failure> {
         Numbered::read(&v.to_string())
     }
@@ -301,6 +356,45 @@ mod tests {
             assert!(read(v.clone()).is_err(), "{v}");
         }
         assert!(Numbered::read(&"[".repeat(60_000)).is_err());
+    }
+
+    #[test]
+    fn options_change_in_parts() {
+        let old = Options {
+            format: "open".into(),
+            clock: Some(Clock {
+                free_s: 30,
+                reserve_s: 0,
+            }),
+            ..Options::default()
+        };
+        let change = |v: Value| match read(json!({"type": "options", "options": v})).unwrap().request {
+            Request::Options { options } => {
+                let again = Numbered::read(
+                    &Request::Options {
+                        options: options.clone(),
+                    }
+                    .to_json_for_tests(),
+                );
+                assert_eq!(
+                    again.unwrap().request,
+                    Request::Options {
+                        options: options.clone()
+                    }
+                );
+                options.onto(&old)
+            }
+            _ => panic!(),
+        };
+        assert_eq!(change(json!({})), old);
+        let faster = change(json!({"pace_ms": 0}));
+        assert_eq!(
+            (faster.pace_ms, &*faster.format, &faster.clock),
+            (0, "open", &old.clock)
+        );
+        assert_eq!(change(json!({"clock": null})).clock, None);
+        assert_eq!(change(json!({"clock": {"free_s": 9}})).clock.unwrap().free_s, 9);
+        assert_eq!(Changes::from(old.clone()).onto(&Options::default()), old);
     }
 
     #[test]

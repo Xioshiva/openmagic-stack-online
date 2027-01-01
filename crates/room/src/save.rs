@@ -21,6 +21,9 @@ pub struct Saved {
     pub seats: Vec<SavedSeat>,
     /// Of the running or last game.
     pub record: Option<Record>,
+    /// How many chat lines there were.
+    #[serde(default)]
+    pub said: u64,
     /// Milliseconds left for each player, if there is a clock.
     pub reserve: Option<Vec<u64>>,
 }

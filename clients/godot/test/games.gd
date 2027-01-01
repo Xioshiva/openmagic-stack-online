@@ -206,6 +206,7 @@ func _two_play_and_one_gets_lost() -> void:
 				return
 			players[1]._peer.close(-1)
 			cuts[0] += 1
+			await until(func() -> bool: return states.count(OnlineClient.Status.RETURNING) == cuts[0], "the client notices")
 			await until(func() -> bool: return players[1].status == OnlineClient.Status.SEATED, "the way back")
 	cut.call()
 	await _play_together(games)
