@@ -25,7 +25,11 @@ sha2 = "0.11"
 tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 tower-http = { version = "0.7", features = ["fs", "set-header"] }
 
+[dev-dependencies]
+online-client = { path = "../client" }
+
 [target.'cfg(unix)'.dependencies]
+libc = "0.2"
 rlimit = "0.12"
 
 [target.'cfg(windows)'.dependencies]

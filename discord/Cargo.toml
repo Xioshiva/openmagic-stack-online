@@ -1,0 +1,26 @@
+# A package of its own, so that the server's checks need neither Discord's libraries nor a C compiler.
+[workspace]
+
+[package]
+name = "online-discord"
+description = "A Discord bot that tells a game server who speaks in a voice channel, and how loud."
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+publish = false
+license = "GPL-3.0-or-later"
+
+[dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+opus2 = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serenity = { version = "0.12.5", default-features = false, features = ["builder", "cache", "client", "gateway", "http", "model", "rustls_backend", "voice"] }
+songbird = { version = "0.6.1", default-features = false, features = ["driver", "gateway", "receive", "rustls", "serenity", "tungstenite"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "registry", "std"] }
+
+[profile.dev.package."*"]
+opt-level = 1
+debug = false

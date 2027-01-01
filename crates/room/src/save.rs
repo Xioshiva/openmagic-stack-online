@@ -21,6 +21,9 @@ pub struct Saved {
     pub seats: Vec<SavedSeat>,
     /// Of the running or last game.
     pub record: Option<Record>,
+    /// How many chat lines there were.
+    #[serde(default)]
+    pub said: u64,
     /// Milliseconds left for each player, if there is a clock.
     pub reserve: Option<Vec<u64>>,
 }
@@ -31,6 +34,8 @@ pub enum SavedSeat {
     Free,
     Player {
         name: String,
+        #[serde(default)]
+        figure: Option<String>,
         /// SHA-256 of the token, in hexadecimal.
         token: String,
         deck: Option<SavedDeck>,
@@ -43,6 +48,8 @@ pub enum SavedSeat {
     },
     Bot {
         name: String,
+        #[serde(default)]
+        figure: Option<String>,
         bot: String,
         deck: SavedDeck,
     },

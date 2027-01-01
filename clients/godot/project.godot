@@ -1,0 +1,18 @@
+; The client library for the 3D table, with its tests. See README.md.
+
+config_version=5
+
+[application]
+
+config/name="OpenMagic Stack online, for Godot"
+config/description="Talks to a game server, and moves mouths to voices."
+config/features=PackedStringArray("4.8")
+run/flush_stdout_on_print=true
+
+[audio]
+
+driver/enable_input=true
+
+[debug]
+
+gdscript/warnings/untyped_declaration=0

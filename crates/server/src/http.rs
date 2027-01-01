@@ -5,8 +5,9 @@ use crate::connection;
 use crate::hub::Hub;
 use crate::limits::{network, Visitors};
 use axum::extract::ws::WebSocketUpgrade;
-use axum::extract::{Extension, State};
+use axum::extract::{Extension, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::middleware::{from_fn, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
@@ -15,6 +16,7 @@ use hyper_util::service::TowerToHyperService;
 use online_protocol::MAX_MESSAGE;
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
+use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::net::TcpListener;
@@ -66,7 +68,10 @@ pub async fn serve(config: Config) -> Result<Server, String> {
         .route("/health", get(|| async { "ok\n" }))
         .with_state(app);
     if let Some(folder) = web {
-        router = router.fallback_service(ServeDir::new(folder));
+        let root = std::fs::canonicalize(&folder).map_err(|e| format!("the folder {}: {e}", folder.display()))?;
+        let root = Arc::new(root);
+        let files = Router::new().fallback_service(ServeDir::new(folder));
+        router = router.merge(files.layer(from_fn(move |request, next| only_public(root.clone(), request, next))));
     }
     for (name, value) in [
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
@@ -171,7 +176,10 @@ async fn play(
         true => forwarded(&headers).unwrap_or(from.ip()),
         false => from.ip(),
     };
-    let Some(ticket) = app.visitors.enter(ip, config.per_address, config.max_connections) else {
+    let Some(ticket) = app
+        .visitors
+        .enter(ip, config.per_address, config.max_connections, config.tries)
+    else {
         return (StatusCode::SERVICE_UNAVAILABLE, "too many connections\n").into_response();
     };
     let hub = app.hub.clone();
@@ -194,6 +202,66 @@ fn may_connect(headers: &HeaderMap, origins: &[String]) -> bool {
     let host = headers.get(header::HOST).and_then(|h| h.to_str().ok());
     let page = origin.split_once("://").map(|(_, host)| host);
     origin == "null" || origin == "file://" || (page.is_some() && page == host)
+}
+
+/// A folder can hold things that are not for everybody, such as `.git` or `.env`, and links
+/// that lead out of it.
+async fn only_public(root: Arc<PathBuf>, request: Request, next: Next) -> Response {
+    let path = plain(request.uri().path());
+    let public = !is_hidden(&path)
+        && tokio::task::spawn_blocking(move || stays_inside(&root, &path))
+            .await
+            .unwrap_or(false);
+    match public {
+        true => next.run(request).await,
+        false => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// The path without its percent signs.
+fn plain(path: &str) -> Vec<u8> {
+    let bytes = path.as_bytes();
+    let mut plain = vec![];
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = || std::str::from_utf8(bytes.get(i + 1..i + 3)?).ok();
+        let coded = (bytes[i] == b'%')
+            .then(|| u8::from_str_radix(hex()?, 16).ok())
+            .flatten();
+        plain.push(coded.unwrap_or(bytes[i]));
+        i += if coded.is_some() { 3 } else { 1 };
+    }
+    plain
+}
+
+fn is_hidden(plain: &[u8]) -> bool {
+    plain.split(|b| b"/\\".contains(b)).any(|part| part.starts_with(b"."))
+}
+
+#[cfg(test)]
+fn is_public(path: &str) -> bool {
+    !is_hidden(&plain(path))
+}
+
+/// Whether the file that this path means is really in the folder, and no link to something
+/// outside of it. `root` is the folder without any links in it. What does not exist is
+/// nobody's secret.
+fn stays_inside(root: &Path, plain: &[u8]) -> bool {
+    let Ok(path) = std::str::from_utf8(plain) else {
+        return false;
+    };
+    let mut file = root.to_path_buf();
+    for part in Path::new(path).components() {
+        match part {
+            Component::Normal(part) => file.push(part),
+            Component::RootDir | Component::CurDir => {}
+            _ => return false,
+        }
+    }
+    // A folder is answered with its index.html.
+    [file.join("index.html"), file]
+        .iter()
+        .all(|file| std::fs::canonicalize(file).map_or(true, |real| real.starts_with(root)))
 }
 
 /// The client as the proxy saw it. Earlier entries come from the client, who can write anything.
@@ -231,5 +299,54 @@ mod tests {
         let h = headers(&[("x-forwarded-for", "9.9.9.9, 1.2.3.4")]);
         assert_eq!(forwarded(&h), Some("1.2.3.4".parse().unwrap()));
         assert_eq!(forwarded(&headers(&[("x-forwarded-for", "what")])), None);
+    }
+
+    #[test]
+    fn hidden_files_stay_hidden() {
+        for path in ["/", "/index.html", "/a.b/c%20d.js", "/100%", "/a%zz"] {
+            assert!(is_public(path), "{path}");
+        }
+        for path in [
+            "/.git/config",
+            "/a/.env",
+            "/%2egit/config",
+            "/a%2F.env",
+            "/a%5c%2Eenv",
+            "/../x",
+        ] {
+            assert!(!is_public(path), "{path}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_do_not_lead_out_of_the_folder() {
+        let all = std::env::temp_dir().join(format!("online-server-links-{}", std::process::id()));
+        let web = all.join("web");
+        std::fs::create_dir_all(web.join("more")).unwrap();
+        std::fs::create_dir_all(all.join("secret")).unwrap();
+        std::fs::write(all.join("secret/index.html"), "secret").unwrap();
+        std::fs::write(web.join("more/page.html"), "page").unwrap();
+        let link = std::os::unix::fs::symlink;
+        link(all.join("secret/index.html"), web.join("file.html")).unwrap();
+        link(all.join("secret"), web.join("folder")).unwrap();
+        link(all.join("secret/index.html"), web.join("more/index.html")).unwrap();
+        link(web.join("more/page.html"), web.join("same.html")).unwrap();
+        let root = std::fs::canonicalize(&web).unwrap();
+        for path in ["/", "/more/page.html", "/same.html", "/nothing.html", "/more/nothing/"] {
+            assert!(stays_inside(&root, &plain(path)), "{path}");
+        }
+        for path in [
+            "/file.html",
+            "/folder",
+            "/folder/",
+            "/folder/index.html",
+            "/more",
+            "/more/",
+            "/more/index.html",
+        ] {
+            assert!(!stays_inside(&root, &plain(path)), "{path}");
+        }
+        std::fs::remove_dir_all(all).unwrap();
     }
 }

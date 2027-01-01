@@ -19,6 +19,8 @@ pub struct Config {
     pub per_address: usize,
     /// Requests from one connection in a second. Three times as many are fine for a moment.
     pub requests: u32,
+    /// How many rooms one address may open in a minute, or codes, tokens and keys it may get wrong.
+    pub tries: u32,
     /// Take the address of a client from the last entry of `X-Forwarded-For`.
     /// Only right behind a proxy that writes it.
     pub behind_proxy: bool,
@@ -58,6 +60,7 @@ impl Default for Config {
             max_connections: 300,
             per_address: 20,
             requests: 50,
+            tries: 15,
             behind_proxy: false,
             origins: vec![],
             rooms: Rooms::Threads,

@@ -1,4 +1,4 @@
-use crate::auto::{acts, automatic, way, Way};
+use crate::auto::{acts, automatic, taps, way, Way};
 use crate::decks::read_deck;
 use crate::game::{number, Act, Clock, Running, Trouble};
 use crate::save::{SavedDeck, SavedSeat, VERSION};
@@ -28,6 +28,11 @@ const AT_ONCE: usize = 50;
 /// A game that takes more than this to describe is not fun any more.
 const MAX_UPDATE: usize = 16 * 1024 * 1024;
 const MAX_SIGNAL: usize = 16 * 1024;
+/// Chat lines at once, and how many more come back in a second.
+const CHAT_LINES: (f64, f64) = (6.0, 0.5);
+/// The same for the bytes that one player passes on to others with `signal`.
+/// Setting up a call takes a few thousand.
+const SIGNAL_BYTES: (f64, f64) = (64_000.0, 4_000.0);
 
 pub struct Room {
     cards: Cards,
@@ -41,6 +46,9 @@ pub struct Room {
     seats: Vec<Seat>,
     running: Option<Running>,
     chat: VecDeque<String>,
+    /// How many chat lines there were.
+    said: u64,
+    ears: Option<Ears>,
     now: u64,
     /// Since when nobody is connected.
     empty_since: Option<u64>,
@@ -56,7 +64,12 @@ pub struct Room {
 enum Seat {
     Free,
     Player(Player),
-    Bot { name: String, bot: String, deck: OwnDeck },
+    Bot {
+        name: String,
+        figure: Option<String>,
+        bot: String,
+        deck: OwnDeck,
+    },
 }
 
 #[derive(Clone)]
@@ -67,6 +80,7 @@ struct OwnDeck {
 
 struct Player {
     name: String,
+    figure: Option<String>,
     token: String,
     link: Option<Link>,
     away_since: u64,
@@ -74,12 +88,41 @@ struct Player {
     ready: bool,
     stand_in: Option<String>,
     prefs: Option<Prefs>,
+    /// The turn and step in which they last tapped something for mana while
+    /// there was nothing to pay.
+    tapped: Option<(u32, rules_core::Step)>,
     /// The last game that they played in.
     played: u32,
     /// They gave up their seat, but the game still has it.
     left: bool,
     /// How loud they speak, and since when.
     voice: (f32, u64),
+    chat: Budget,
+    signals: Budget,
+}
+
+/// Fills up steadily, and everything that is sent takes something out. So
+/// nobody can bury the others under messages.
+struct Budget {
+    left: f64,
+    at: u64,
+}
+
+impl Budget {
+    fn full((most, _): (f64, f64), now: u64) -> Budget {
+        Budget { left: most, at: now }
+    }
+
+    fn take(&mut self, (most, a_second): (f64, f64), now: u64, cost: f64) -> Outcome {
+        let passed = now.saturating_sub(self.at) as f64 / 1000.0;
+        self.left = (self.left + passed * a_second).min(most);
+        self.at = now;
+        if self.left < cost {
+            return fail(ErrorCode::TooFast, "that is too much at once; wait a moment");
+        }
+        self.left -= cost;
+        Ok(())
+    }
 }
 
 struct Link {
@@ -93,6 +136,17 @@ struct Link {
     voices: [bool; MAX_SEATS],
     /// Events of the game that were sent.
     seen: usize,
+}
+
+/// A program of the host that hears the players somewhere else, such as a bot in
+/// a voice channel, and tells who speaks. It has no seat and sees no game.
+struct Ears {
+    /// SHA-256 of what it has to know.
+    key: String,
+    conn: Option<Conn>,
+    idle: bool,
+    /// Whether it should get the room again.
+    room: bool,
 }
 
 type Outcome = Result<(), Failure>;
@@ -118,7 +172,7 @@ impl Room {
         code: String,
         conn: Conn,
         id: Option<Id>,
-        name: &str,
+        who: Who,
         options: Options,
     ) -> Result<Room, Failure> {
         let mut room = Room {
@@ -133,6 +187,8 @@ impl Room {
             seats: vec![],
             running: None,
             chat: VecDeque::new(),
+            said: 0,
+            ears: None,
             now,
             empty_since: None,
             save_at: Some(now),
@@ -143,7 +199,7 @@ impl Room {
         };
         room.options = room.checked(options)?;
         room.seats.resize_with(room.options.seats, || Seat::Free);
-        room.sit_down(conn, name, 0)?;
+        room.sit_down(conn, who, 0)?;
         room.answer(conn, id, Ok(()));
         room.show();
         Ok(room)
@@ -162,13 +218,20 @@ impl Room {
         };
         let seat = |s: SavedSeat| match s {
             SavedSeat::Free => Seat::Free,
-            SavedSeat::Bot { name, bot, deck } => Seat::Bot {
+            SavedSeat::Bot {
                 name,
+                figure,
+                bot,
+                deck,
+            } => Seat::Bot {
+                name,
+                figure,
                 bot,
                 deck: own(deck),
             },
             SavedSeat::Player {
                 name,
+                figure,
                 token,
                 deck,
                 ready,
@@ -178,6 +241,7 @@ impl Room {
                 left,
             } => Seat::Player(Player {
                 name,
+                figure,
                 token,
                 link: None,
                 away_since: now,
@@ -185,9 +249,12 @@ impl Room {
                 ready,
                 stand_in,
                 prefs,
+                tapped: None,
                 played,
                 left,
                 voice: (0.0, now),
+                chat: Budget::full(CHAT_LINES, now),
+                signals: Budget::full(SIGNAL_BYTES, now),
             }),
         };
         let mut room = Room {
@@ -202,6 +269,8 @@ impl Room {
             seats: saved.seats.into_iter().map(seat).collect(),
             running,
             chat: VecDeque::new(),
+            said: saved.said,
+            ears: None,
             now,
             empty_since: Some(now),
             save_at: None,
@@ -235,8 +304,12 @@ impl Room {
         match input {
             Input::Enter { conn, id, entry } => {
                 let done = match entry {
-                    Entry::Join { name } => self.join(conn, &name),
-                    Entry::Resume { token, seen } => self.resume(conn, &token, seen),
+                    Entry::Join(who) => self.join(conn, who),
+                    Entry::Resume { token, seen, game } => {
+                        let seen = self.seen_of(seen, game);
+                        self.resume(conn, &token, seen)
+                    }
+                    Entry::Attach { key } => self.attach(conn, &key),
                 };
                 let refused = done.is_err();
                 self.answer(conn, id, done);
@@ -246,7 +319,9 @@ impl Room {
             }
             Input::Request { conn, id, request } => {
                 // A request can still be on its way when the seat is gone.
-                let Some(seat) = self.seat_of(conn) else { return };
+                let Some(seat) = self.seat_of(conn) else {
+                    return self.request_of_ears(conn, id, request);
+                };
                 let leaves = request == Request::Leave {};
                 let done = self.request(seat, request);
                 self.answer(conn, id, done);
@@ -257,6 +332,8 @@ impl Room {
             Input::Sent { conn } => {
                 if let Some(link) = self.link_of(conn) {
                     link.idle = true;
+                } else if let Some(e) = self.ears.as_mut().filter(|e| e.conn == Some(conn)) {
+                    e.idle = true;
                 }
             }
             Input::Gone { conn } => self.gone(conn),
@@ -324,6 +401,7 @@ impl Room {
         }
         self.look_after_seats();
         if self.players().all(|p| p.left) {
+            self.say_goodbye(Goodbye::Closing, "everybody has left");
             return self.end(true);
         }
         if self.save_at.is_some_and(|t| t <= self.now) {
@@ -331,6 +409,7 @@ impl Room {
         }
         if self.empty_since.is_some_and(|t| t + EMPTY <= self.now) {
             self.save();
+            self.say_goodbye(Goodbye::Closing, "nobody is here any more");
             return self.end(false);
         }
         self.flush();
@@ -367,15 +446,14 @@ impl Room {
         self.links().find(|(_, l)| l.conn == conn).map(|(i, _)| i)
     }
 
-    fn sit_down(&mut self, conn: Conn, name: &str, seat: usize) -> Outcome {
-        let Some(name) = clean_name(name) else {
+    fn sit_down(&mut self, conn: Conn, who: Who, seat: usize) -> Outcome {
+        let Some(name) = clean_name(&who.name) else {
             return fail(ErrorCode::BadRequest, "you need a name");
         };
-        let mut bytes = [0; 16];
-        (self.random)(&mut bytes);
-        let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+        let token = self.secret();
         self.seats[seat] = Seat::Player(Player {
             name: self.unused(name),
+            figure: figure(who.figure),
             token: hash(&token),
             link: None,
             away_since: self.now,
@@ -383,12 +461,22 @@ impl Room {
             ready: false,
             stand_in: None,
             prefs: None,
+            tapped: None,
             played: 0,
             left: false,
             voice: (0.0, self.now),
+            chat: Budget::full(CHAT_LINES, self.now),
+            signals: Budget::full(SIGNAL_BYTES, self.now),
         });
         self.connect(conn, seat, token, 0);
         Ok(())
+    }
+
+    /// Nobody can guess it.
+    fn secret(&mut self) -> String {
+        let mut bytes = [0; 16];
+        (self.random)(&mut bytes);
+        bytes.iter().map(|b| format!("{b:02x}")).collect()
     }
 
     /// The name, with a number if somebody here is called that already.
@@ -428,7 +516,7 @@ impl Room {
         self.show();
     }
 
-    fn join(&mut self, conn: Conn, name: &str) -> Outcome {
+    fn join(&mut self, conn: Conn, who: Who) -> Outcome {
         if self.phase == Phase::Playing {
             return fail(ErrorCode::NoSeat, "the game has already started");
         }
@@ -436,7 +524,7 @@ impl Room {
             return fail(ErrorCode::NoSeat, "the host has locked the room");
         }
         match self.seats.iter().position(|s| matches!(s, Seat::Free)) {
-            Some(seat) => self.sit_down(conn, name, seat),
+            Some(seat) => self.sit_down(conn, who, seat),
             None => fail(ErrorCode::NoSeat, "all seats are taken"),
         }
     }
@@ -464,7 +552,9 @@ impl Room {
     }
 
     fn gone(&mut self, conn: Conn) {
-        let Some(seat) = self.seat_of(conn) else { return };
+        let Some(seat) = self.seat_of(conn) else {
+            return self.unplug_ears(conn);
+        };
         let now = self.now;
         let player = self.player(seat);
         player.link = None;
@@ -546,9 +636,11 @@ impl Room {
 
     fn request(&mut self, seat: usize, request: Request) -> Outcome {
         match request {
-            Request::Hello { .. } | Request::Create { .. } | Request::Join { .. } | Request::Resume { .. } => {
-                fail(ErrorCode::BadRequest, "you have a seat already; leave it first")
-            }
+            Request::Hello { .. }
+            | Request::Create { .. }
+            | Request::Join { .. }
+            | Request::Resume { .. }
+            | Request::Attach { .. } => fail(ErrorCode::BadRequest, "you have a seat already; leave it first"),
             Request::Ping {} | Request::Leave {} => Ok(()),
             Request::Deck { list, name } => self.set_deck(seat, &list, &name),
             Request::Ready { ready } => self.set_ready(seat, ready),
@@ -558,7 +650,23 @@ impl Room {
                 bot,
                 list,
                 name,
-            } => self.set_bot(seat, at, bot, &list, name),
+                figure,
+            } => self.set_bot(
+                seat,
+                at,
+                bot,
+                &list,
+                Who {
+                    name: name.unwrap_or_default(),
+                    figure,
+                },
+            ),
+            Request::Figure { figure: new } => {
+                self.must_wait()?;
+                self.player(seat).figure = figure(new);
+                self.show();
+                Ok(())
+            }
             Request::Free { seat: at } => self.free(seat, at),
             Request::Start {} => self.start(seat),
             Request::Choose { revision, option, game } => {
@@ -574,7 +682,8 @@ impl Room {
                 self.must_play()?;
                 self.act(seat, Act::Concede)
             }
-            Request::Look { seen } => {
+            Request::Look { seen, game } => {
+                let seen = self.seen_of(seen, game);
                 if let Some(link) = &mut self.player(seat).link {
                     (link.game, link.room, link.seen) = (true, true, seen);
                 }
@@ -587,14 +696,25 @@ impl Room {
             }
             Request::StandIn { seat: at, bot } => self.set_stand_in(seat, at, bot),
             Request::Say { text } => self.say(seat, &text),
-            Request::Voice { level } => {
-                let level = if level.is_finite() { level.clamp(0.0, 1.0) } else { 0.0 };
-                self.speaks(seat, (level * 100.0).round() / 100.0);
+            Request::Voice { seat: Some(at), .. } if at != seat => {
+                fail(ErrorCode::BadRequest, "you only speak for yourself")
+            }
+            Request::Voice { level, .. } => {
+                self.speaks(seat, level);
                 Ok(())
             }
+            Request::VoiceKey {} => self.new_ears(seat),
             Request::Signal { to, data } => self.signal(seat, to, data),
             Request::Record {} => self.send_record(seat),
             Request::Cards { cards } => self.send_cards(seat, cards),
+        }
+    }
+
+    /// How much somebody has seen of the game that is on now.
+    fn seen_of(&self, seen: usize, game: Option<u32>) -> usize {
+        match game.is_none_or(|g| g == self.game) {
+            true => seen,
+            false => 0,
         }
     }
 
@@ -635,10 +755,10 @@ impl Room {
         Ok(options)
     }
 
-    fn set_options(&mut self, seat: usize, options: Options) -> Outcome {
+    fn set_options(&mut self, seat: usize, changes: Changes) -> Outcome {
         self.must_host(seat)?;
         self.must_wait()?;
-        let options = self.checked(options)?;
+        let options = self.checked(changes.onto(&self.options))?;
         let taken = self.seats.iter().filter(|s| !matches!(s, Seat::Free)).count();
         if options.seats < taken {
             return fail(ErrorCode::BadRequest, format!("{taken} seats are taken"));
@@ -721,25 +841,24 @@ impl Room {
         Ok(())
     }
 
-    fn set_bot(&mut self, seat: usize, at: usize, bot: String, list: &str, name: Option<String>) -> Outcome {
+    fn set_bot(&mut self, seat: usize, at: usize, bot: String, list: &str, who: Who) -> Outcome {
         self.must_host(seat)?;
         self.must_wait()?;
         must_be_bot(&bot)?;
         let old = match self.seats.get(at) {
             Some(Seat::Free) => None,
-            Some(Seat::Bot { name, .. }) => Some(name.clone()),
+            Some(Seat::Bot { name, figure, .. }) => Some((name.clone(), figure.clone())),
             Some(Seat::Player(_)) => return fail(ErrorCode::NoSeat, "somebody sits there"),
             None => return fail(ErrorCode::NoSeat, "there is no such seat"),
         };
         let deck = read_deck(list, &self.cards)?;
         self.check(&deck)?;
         self.seats[at] = Seat::Free;
-        let name = name
-            .and_then(|n| clean_name(&n))
-            .or(old)
-            .unwrap_or_else(|| "Bot".into());
+        let (old_name, old_figure) = old.unwrap_or(("Bot".into(), None));
+        let name = clean_name(&who.name).unwrap_or(old_name);
         self.seats[at] = Seat::Bot {
             name: self.unused(name),
+            figure: figure(who.figure).or(old_figure),
             bot,
             deck: OwnDeck {
                 name: String::new(),
@@ -781,7 +900,7 @@ impl Room {
                     ..
                 }) => (name, deck, None),
                 Seat::Player(p) => return fail(ErrorCode::NotReady, format!("{} is not ready", p.name)),
-                Seat::Bot { name, bot, deck } => (name, deck, Some(bot.clone())),
+                Seat::Bot { name, bot, deck, .. } => (name, deck, Some(bot.clone())),
             };
             self.check(&deck.deck).map_err(|e| Failure {
                 message: format!("the deck of {name}: {}", e.message),
@@ -812,7 +931,7 @@ impl Room {
         let game = self.game;
         for s in &mut self.seats {
             if let Seat::Player(p) = s {
-                (p.played, p.stand_in) = (game, None);
+                (p.played, p.stand_in, p.tapped) = (game, None, None);
             }
         }
         for (_, link) in self.links() {
@@ -856,7 +975,13 @@ impl Room {
         let chosen = chosen.and_then(|d| Some((d, d.options.get(option)?)));
         let prefs = self.players_prefs(seat);
         let ends = prefs.is_some_and(|p| way(game, &p.skip) == Way::There) || chosen.is_some_and(|(d, c)| acts(d, c));
+        let taps = chosen
+            .is_some_and(|(d, c)| taps(d, c))
+            .then_some((game.turn(), game.step()));
         self.act(seat, Act::Choose(option))?;
+        if taps.is_some() {
+            self.player(seat).tapped = taps;
+        }
         if ends {
             if let Some(p) = &mut self.player(seat).prefs {
                 p.skip = None;
@@ -947,11 +1072,16 @@ impl Room {
                 }
                 continue;
             }
+            let game = r.session.game();
             let answer = match &self.seats[seat] {
-                Seat::Player(p) if new => p
-                    .prefs
-                    .as_ref()
-                    .and_then(|p| automatic(r.session.game(), rules_core::PlayerId(seat as u8), p)),
+                Seat::Player(Player {
+                    prefs: Some(prefs),
+                    tapped,
+                    ..
+                }) if new => {
+                    let tapped = *tapped == Some((game.turn(), game.step()));
+                    automatic(game, rules_core::PlayerId(seat as u8), prefs, tapped)
+                }
                 _ => None,
             };
             if let Some(option) = answer {
@@ -1029,7 +1159,7 @@ impl Room {
             Some(Seat::Player(p)) if !p.left => p,
             _ => return fail(ErrorCode::NoSeat, "nobody sits there"),
         };
-        if !own && player.link.is_some() && !waits {
+        if !own && bot.is_some() && player.link.is_some() && !waits {
             return fail(
                 ErrorCode::BadRequest,
                 format!("{} is here; wait a little longer", player.name),
@@ -1051,8 +1181,18 @@ impl Room {
         let Some(text) = clean(text, MAX_TEXT) else {
             return fail(ErrorCode::BadRequest, "there is no text");
         };
+        let now = self.now;
+        self.player(seat).chat.take(CHAT_LINES, now, 1.0)?;
         let name = self.player(seat).name.clone();
-        let text = Message::Said { seat, name, text }.to_json();
+        self.said += 1;
+        let number = self.said;
+        let said = Message::Said {
+            seat,
+            name,
+            text,
+            number,
+        };
+        let text = said.to_json();
         self.chat.push_back(text.clone());
         if self.chat.len() > CHAT {
             self.chat.pop_front();
@@ -1066,19 +1206,23 @@ impl Room {
         Ok(())
     }
 
-    fn speaks(&mut self, seat: usize, level: f32) {
+    /// Returns whether that is new.
+    fn speaks(&mut self, seat: usize, level: f32) -> bool {
         let now = self.now;
+        let level = if level.is_finite() { level.clamp(0.0, 1.0) } else { 0.0 };
+        let level = (level * 100.0).round() / 100.0;
         let voice = &mut self.player(seat).voice;
         let same = voice.0 == level;
         *voice = (level, now);
         if same {
-            return;
+            return false;
         }
         for (i, link) in self.links() {
             if i != seat {
                 link.voices[seat] = true;
             }
         }
+        true
     }
 
     fn silence(&mut self, seat: usize) {
@@ -1093,14 +1237,90 @@ impl Room {
         }
     }
 
+    /// A new key. A program with the old one has to go.
+    fn new_ears(&mut self, seat: usize) -> Outcome {
+        self.must_host(seat)?;
+        if let Some(conn) = self.ears.take().and_then(|e| e.conn) {
+            self.close(conn, Goodbye::Removed, "the host asked for a new key");
+        }
+        let key = self.secret();
+        self.ears = Some(Ears {
+            key: hash(&key),
+            conn: None,
+            idle: true,
+            room: true,
+        });
+        if let Some(conn) = self.player(seat).link.as_ref().map(|l| l.conn) {
+            self.send(conn, &Message::VoiceKey { key });
+        }
+        Ok(())
+    }
+
+    fn attach(&mut self, conn: Conn, key: &str) -> Outcome {
+        let hashed = hash(key);
+        let Some(ears) = self.ears.as_mut().filter(|e| e.key == hashed) else {
+            return fail(
+                ErrorCode::Token,
+                "this key fits no voice here; the host may have asked for a new one",
+            );
+        };
+        let old = ears.conn.replace(conn);
+        (ears.idle, ears.room) = (true, true);
+        if let Some(old) = old {
+            self.close(old, Goodbye::TakenOver, "a new connection with the same key came");
+        }
+        self.out.push(Output::Entered { conn });
+        Ok(())
+    }
+
+    fn request_of_ears(&mut self, conn: Conn, id: Option<Id>, request: Request) {
+        if self.ears.as_ref().is_none_or(|e| e.conn != Some(conn)) {
+            return;
+        }
+        let done = match request {
+            Request::Voice {
+                seat: Some(seat),
+                level,
+            } => {
+                if matches!(self.seats.get(seat), Some(Seat::Player(p)) if !p.left) {
+                    let new = self.speaks(seat, level);
+                    // They do not measure it themselves, so they get to know, too.
+                    if let Seat::Player(Player { link: Some(link), .. }) = &mut self.seats[seat] {
+                        link.voices[seat] |= new;
+                    }
+                    Ok(())
+                } else {
+                    fail(ErrorCode::NoSeat, "nobody sits there")
+                }
+            }
+            Request::Ping {} | Request::Leave {} => Ok(()),
+            _ => fail(ErrorCode::BadRequest, "you can only tell who speaks"),
+        };
+        self.answer(conn, id, done);
+        if request == (Request::Leave {}) {
+            self.unplug_ears(conn);
+            self.close(conn, Goodbye::Left, "you left the room");
+        }
+        self.tick(self.now);
+    }
+
+    fn unplug_ears(&mut self, conn: Conn) {
+        if let Some(e) = self.ears.as_mut().filter(|e| e.conn == Some(conn)) {
+            e.conn = None;
+        }
+    }
+
     fn signal(&mut self, seat: usize, to: usize, data: serde_json::Value) -> Outcome {
-        if data.to_string().len() > MAX_SIGNAL {
+        let size = data.to_string().len();
+        if size > MAX_SIGNAL {
             return fail(ErrorCode::BadRequest, format!("data has at most {MAX_SIGNAL} bytes"));
         }
         let conn = self.links().find(|(i, _)| *i == to && to != seat).map(|(_, l)| l.conn);
         let Some(conn) = conn else {
             return fail(ErrorCode::NoSeat, "nobody is connected there");
         };
+        let now = self.now;
+        self.player(seat).signals.take(SIGNAL_BYTES, now, size as f64)?;
         self.send(conn, &Message::Signal { from: seat, data });
         Ok(())
     }
@@ -1179,6 +1399,9 @@ impl Room {
         for (_, link) in self.links() {
             link.room = true;
         }
+        if let Some(e) = &mut self.ears {
+            e.room = true;
+        }
         self.save_soon();
     }
 
@@ -1193,20 +1416,27 @@ impl Room {
         self.save_at.get_or_insert(self.now.max(self.saved_at + SAVE_EVERY));
     }
 
-    fn view(&self, you: usize) -> RoomView {
+    fn view(&self, you: Option<usize>) -> RoomView {
         let deck = |d: &OwnDeck| DeckView {
             name: d.name.clone(),
             cards: Deck::count(&d.deck.main) + d.deck.commanders.len() as u64,
         };
         let seats = self.seats.iter().map(|s| match s {
             Seat::Free => SeatView::Free,
-            Seat::Bot { name, bot, deck: d } => SeatView::Bot {
+            Seat::Bot {
+                name,
+                figure,
+                bot,
+                deck: d,
+            } => SeatView::Bot {
                 name: name.clone(),
+                figure: figure.clone(),
                 bot: bot.clone(),
                 deck: Some(deck(d)),
             },
             Seat::Player(p) => SeatView::Player {
                 name: p.name.clone(),
+                figure: p.figure.clone(),
                 connected: p.link.is_some(),
                 ready: p.ready,
                 deck: p.deck.as_ref().map(deck),
@@ -1242,7 +1472,7 @@ impl Room {
             (link.room, link.game) = (false, false);
             let before = self.out.len();
             if room {
-                self.send(conn, &Message::Room(self.view(seat)));
+                self.send(conn, &Message::Room(self.view(Some(seat))));
             }
             for (i, _) in voices.iter().enumerate().filter(|(_, changed)| **changed) {
                 let level = match self.seats.get(i) {
@@ -1279,6 +1509,18 @@ impl Room {
                 }
             }
         }
+        if let Some(Ears {
+            conn: Some(conn),
+            idle: idle @ true,
+            room: room @ true,
+            ..
+        }) = &mut self.ears
+        {
+            let conn = *conn;
+            (*idle, *room) = (false, false);
+            self.send(conn, &Message::Room(self.view(None)));
+            self.out.push(Output::Flush { conn });
+        }
         if let Some(why) = lost.filter(|_| self.phase == Phase::Playing) {
             self.lose_game(why);
             self.busy = true;
@@ -1289,6 +1531,9 @@ impl Room {
 
     fn say_goodbye(&mut self, code: Goodbye, message: &str) {
         for conn in self.links().map(|(_, l)| l.conn).collect::<Vec<_>>() {
+            self.close(conn, code, message);
+        }
+        if let Some(conn) = self.ears.take().and_then(|e| e.conn) {
             self.close(conn, code, message);
         }
     }
@@ -1307,13 +1552,20 @@ impl Room {
         };
         let seats = self.seats.iter().map(|s| match s {
             Seat::Free => SavedSeat::Free,
-            Seat::Bot { name, bot, deck } => SavedSeat::Bot {
+            Seat::Bot {
+                name,
+                figure,
+                bot,
+                deck,
+            } => SavedSeat::Bot {
                 name: name.clone(),
+                figure: figure.clone(),
                 bot: bot.clone(),
                 deck: own(deck),
             },
             Seat::Player(p) => SavedSeat::Player {
                 name: p.name.clone(),
+                figure: p.figure.clone(),
                 token: p.token.clone(),
                 deck: p.deck.as_ref().map(own),
                 ready: p.ready,
@@ -1333,6 +1585,7 @@ impl Room {
             options: self.options.clone(),
             seats: seats.collect(),
             record: self.running.as_ref().and_then(Running::record),
+            said: self.said,
             reserve: clock.map(|c| c.view(self.now).reserve_ms),
         };
         // A room that cannot be written down goes on without.
@@ -1343,6 +1596,10 @@ impl Room {
             self.out.push(Output::Save { text });
         }
     }
+}
+
+fn figure(typed: Option<String>) -> Option<String> {
+    clean(&typed?, MAX_FIGURE)
 }
 
 fn must_be_bot(name: &str) -> Outcome {
