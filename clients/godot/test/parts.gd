@@ -52,6 +52,7 @@ func _read_messages() -> void:
 func _know_cards() -> void:
 	var cards := OnlineCards.new()
 	check(cards.missing({"hand": [{"card": 5, "under": [9]}], "stack": [{"card": null}], "x": {"y": [{"card": (1 << 28) + 7}]}, "z": [{"card": 0xffffff3}]}) == [5, 9, 7], "which cards are missing")
+	check(cards.missing({}, [{"event": {"type": "moved", "card": 11}}, {"event": {"type": "drew", "card": 12}}, {"event": {"type": "spell_cast"}}, 4, {"event": 3}]) == [11], "and which in events")
 	cards.learn({"5": {"name": "A"}, "7": {"name": "B", "faces": [{"name": "C"}]}, "x": {}, "9": 4})
 	check(cards.definition(5).name == "A" and cards.definition(7).name == "B" and cards.definition((1 << 28) + 7).name == "C", "definitions by number and face")
 	check(cards.definition(0xffffff3).power == 2 and cards.definition(1234).name == "" and not cards.is_known(9), "what has no definition")
@@ -161,7 +162,8 @@ func _move_mouths() -> void:
 	for i in 5:
 		voices._process(FRAME)
 	check(people[1].spoken.length() > 0.05 and people[0].spoken == Vector3.ZERO and voices.is_speaking(1) and not voices.is_speaking(0), "only who speaks moves their mouth")
-	voices.queue_free()
+	voices.free()
+	check(people[1].spoken == Vector3.ZERO, "the mouth closes when the game ends")
 
 
 class _Somebody:

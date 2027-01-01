@@ -14,5 +14,5 @@ rm -rf table
 mkdir table
 git -C "$from" archive "$commit" game packs/decks.gd view/signs.gd | tar -x -C table
 # These need more of the table than is here.
-rm -f table/game/saves.gd
+rm -f table/game/saves.gd*
 echo "table/ is from $(git -C "$from" log -1 --format='%h %s' "$commit")"

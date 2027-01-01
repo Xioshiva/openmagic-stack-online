@@ -8,6 +8,8 @@ const AT_ONCE := 200
 ## The highest bits of a number say which face is up. The last sixteen numbers stand for face-down cards.
 const FRONT := 0xfffffff
 const FACE_DOWN := 0xffffff0
+## The events that hold the number of a card.
+const TELLING := ["moved", "token_created", "spell_cast"]
 
 var _known := {}
 
@@ -40,10 +42,15 @@ func forget() -> void:
 	_known.clear()
 
 
-## The cards in what a player sees that are not known yet.
-func missing(view: Dictionary) -> Array[int]:
+## The cards in what a player sees that are not known yet, and those that events tell of.
+func missing(view: Dictionary, events: Array = []) -> Array[int]:
 	var found := {}
 	_look_through(view, found)
+	for one: Variant in events:
+		var about := OnlineMessage.part(one, "event") if one is Dictionary else {}
+		# In others, "card" is the id of an object.
+		if about.get("type") in TELLING:
+			_note(about.get("card"), found)
 	var out: Array[int] = []
 	out.assign(found.keys())
 	return out

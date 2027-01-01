@@ -83,6 +83,7 @@ func _begin(players: Array[OnlineClient], settings := {}) -> Array[OnlineGame]:
 	for one in players:
 		if not await until(func() -> bool: return not one.update.is_empty(), "the first update"):
 			return out
+		await OnlineGame.prepare(one)
 		var game := OnlineGame.new(one)
 		game.settings = {"stops": "useful", "stop_at": Stops.none(), "auto_pay": true, "delay": 0.0}.merged(settings, true)
 		out.append(game)
@@ -146,12 +147,23 @@ func _check_story(client: OnlineClient, game: OnlineGame) -> void:
 	await until(func() -> bool: return not fresh.update.is_empty(), "the whole story")
 	var texts := func(events: Array) -> Array: return events.map(func(e: Dictionary) -> Variant: return e.text)
 	check(fresh.events.size() > 10 and texts.call(fresh.events) == texts.call(client.events), "the same events: %d and %d" % [fresh.events.size(), client.events.size()])
+	await OnlineGame.prepare(fresh)
 	var anew := OnlineGame.new(fresh)
 	check(anew.log == game.log, "no line of the log is lost or there twice: %d and %d" % [anew.log.size(), game.log.size()])
 	check(anew.tally == game.tally and anew.table_turn == game.table_turn, "the same numbers at the end")
+	for one: OnlineGame in [anew, game]:
+		_check_journal(one)
 	check(client.status == OnlineClient.Status.OFF, "the other program is told and stays away")
 	anew.close()
 	fresh.queue_free()
+
+
+## The journal reads the same events, and asks for the cards they name. There are no face-down cards in these games.
+func _check_journal(game: OnlineGame) -> void:
+	check(game.journal.lines.size() > 20 and not "face-down" in game.journal.as_text(game.with_names), "the journal knows the cards")
+	for line in game.journal.lines:
+		for name: String in line.cards:
+			check(game.client.cards.definition(line.cards[name]).name == name, "a card in the journal: %s" % name)
 
 
 func _end(players: Array[OnlineClient], games: Array[OnlineGame]) -> void:
@@ -378,7 +390,7 @@ func _pass_all(game: OnlineGame) -> void:
 ## Attacks with several creatures, each step of it a request of its own.
 func _fights_on_the_table() -> void:
 	_start_server(["--no-data"])
-	var players := await _room(["Ann", "Ben"], {"format": "open", "seats": 2, "pace_ms": 0}, ["30 Forest\n30 Llanowar Elves"])
+	var players := await _room(["Ann", "Ben"], {"format": "open", "seats": 2, "pace_ms": 0}, ["26 Plains\n34 Standing Troops"])
 	var games := await _begin(players)
 	var most := [0, 0]
 	for game in games:
@@ -386,7 +398,8 @@ func _fights_on_the_table() -> void:
 			for a: Dictionary in game.state.view.combat:
 				most[1] = maxi(most[1], a.blockers.size())
 			most[0] = maxi(most[0], game.state.view.combat.size()))
-	await _play_together(games, func() -> bool: return games[0].table_turn > 9)
+	# Until it happened, however the cards fall.
+	await _play_together(games, func() -> bool: return games[0].table_turn > 5 and most[0] > 1 and most[1] > 0)
 	check(most[0] > 1 and most[1] > 0, "fights with several creatures: %s" % [most])
 	_end(players, games)
 
@@ -419,6 +432,7 @@ func _the_server_restarts() -> void:
 	await _play_together(games)
 	for i in 2:
 		check(games[i].is_over(), "the game is played to its end")
+		check(games[i].journal.lines[0].at > 0, "the journal keeps the time of what was told once more")
 		await _check_story(players[i], games[i])
 	_end(players, games)
 	for file in DirAccess.get_files_at(folder):

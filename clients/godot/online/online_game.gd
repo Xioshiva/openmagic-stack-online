@@ -11,6 +11,7 @@ extends TableGame
 const LOOK_AGAIN := 200
 ## With this many updates waiting, there are no more pauses.
 const FAR_BEHIND := 6
+const MOST_CARDS := 200000
 ## The marks for stops that stand for two steps, see Stops.SHARES.
 const SHARED := {"combat_damage": "first_strike_damage", "end": "cleanup"}
 
@@ -35,6 +36,9 @@ var _begun := false
 class Mailbox:
 	var problem := ""
 	var update := {}
+	var cards: OnlineCards
+	## How many cards the server has.
+	var many := 0
 
 	func handle(_seat: int, _request: Dictionary) -> Dictionary:
 		return update
@@ -43,16 +47,35 @@ class Mailbox:
 	func record() -> String:
 		return ""
 
+	## For the CardBook of the journal, which asks for a card by its name. Here that is its number.
+	func card_names() -> PackedStringArray:
+		var out := PackedStringArray()
+		out.resize(many)
+		for i in many:
+			out[i] = str(i)
+		return out
 
-## The client needs to have an `update` of a game already.
+	func card(name: String) -> Dictionary:
+		return cards.definition(name.to_int())
+
+
+## Learns the cards that the journal and the table need at once. Wait for this before making an OnlineGame.
+static func prepare(with_client: OnlineClient) -> void:
+	await with_client.learn(with_client.cards.missing(with_client.update.view, with_client.events))
+
+
+## The client needs to have an `update` of a game already, see `prepare`.
 func _init(with_client: OnlineClient) -> void:
 	client = with_client
 	seat = client.seat
 	number = client.update.game
 	var post := Mailbox.new()
+	post.cards = client.cards
+	post.many = clampi(OnlineMessage.number(client.welcome, "cards"), 0, MOST_CARDS)
 	# With everything that happened before, for the log.
 	post.update = client.update.merged({"events": client.events}, true)
-	super(post, setup_of(client))
+	# Nobody knows any more when that was, unless the game has just begun.
+	super(post, setup_of(client), null if client.update.view.turn == 0 else [])
 	client.updated.connect(_on_updated)
 	client.room_changed.connect(_on_room_changed)
 	client.status_changed.connect(_on_status_changed)
@@ -73,7 +96,7 @@ static func setup_of(with_client: OnlineClient) -> Dictionary:
 func ask(request: Dictionary, tell := true) -> bool:
 	if request.type == "look":
 		return super(request, tell)
-	problem = ""
+	problem = _trouble()
 	_send(request.duplicate())
 	return false
 
@@ -157,7 +180,7 @@ func _on_updated(update: Dictionary) -> void:
 	if update.game != number:
 		return
 	_settled = true
-	update.wanted = client.cards.missing(update.view)
+	update.wanted = client.cards.missing(update.view, update.events)
 	client.learn(update.wanted)
 	if update.anew:
 		_begin_anew()
@@ -174,6 +197,9 @@ func _on_updated(update: Dictionary) -> void:
 ## The server tells everything from the beginning.
 func _begin_anew() -> void:
 	log.clear()
+	# It keeps the times of what is told once more.
+	journal = Journal.new(engine, journal.times.filter(func(one: Array) -> bool: return one[0] <= client.seen))
+	_seen = 0
 	table_turn = 0
 	_had_turn.clear()
 	for one in tally:
@@ -190,21 +216,31 @@ func _on_room_changed(_room: Dictionary) -> void:
 
 
 func _on_status_changed(now: OnlineClient.Status) -> void:
-	if now == OnlineClient.Status.RETURNING:
-		problem = "The connection was lost. Trying to get it back…"
-	elif now == OnlineClient.Status.OFF:
-		problem = client.why if client.why else "You are not connected any more."
-	else:
-		problem = ""
+	problem = _trouble()
+	if now == OnlineClient.Status.SEATED:
 		# The server may have gone back to a moment before it heard of them.
 		_wished = {}
 	changed.emit([])
 
 
+## What is wrong with the connection, or "".
+func _trouble() -> String:
+	match client.status:
+		OnlineClient.Status.RETURNING:
+			return "The connection was lost. Trying to get it back…"
+		OnlineClient.Status.OFF:
+			return client.why if client.why else "You are not connected any more."
+	return ""
+
+
 func _show(update: Dictionary) -> bool:
 	(engine as Mailbox).update = update
+	var visible := super.ask({"type": "look"}, false)
+	problem = _trouble()
 	# All the log is new then, but nothing of it happened now.
-	return super.ask({"type": "look"}, not update.anew)
+	if not update.anew:
+		changed.emit(update.events)
+	return visible
 
 
 func _show_next(with_pause := true) -> void:
@@ -259,7 +295,7 @@ func run() -> void:
 
 
 func my_turn_to_choose() -> bool:
-	return super() and not _is_on_its_way() and not _is_played_by_bot(seat) and not is_over()
+	return not closed and super() and not _is_on_its_way() and not _is_played_by_bot(seat) and not is_over()
 
 
 func set_full_control(on: bool) -> void:

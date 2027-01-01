@@ -45,3 +45,10 @@ func _process(delta: float) -> void:
 		if mouth.is_talking() != _spoke[seat]:
 			_spoke[seat] = not _spoke[seat]
 			speaking_changed.emit(seat, _spoke[seat])
+
+
+## Nobody keeps an open mouth when a game ends in the middle of a word.
+func _exit_tree() -> void:
+	for person: Variant in people:
+		if is_instance_valid(person):
+			person.spoken = Vector3.ZERO
