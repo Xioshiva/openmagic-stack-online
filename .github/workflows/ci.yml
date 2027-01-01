@@ -25,3 +25,26 @@ jobs:
       - run: rustup toolchain install stable --profile minimal
       - run: rustup default stable
       - run: cargo test --workspace --locked
+      # The client for browsers and Node, on the server that the tests have built.
+      - if: runner.os == 'Linux'
+        run: node clients/js/test.mjs "$PWD/target/debug/online-server"
+  # A package of its own, with Discord's libraries. Nothing here connects to Discord.
+  discord:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
+      - run: rustup default stable
+      - run: cargo build --locked -p online-server
+      - working-directory: discord
+        run: cargo fmt --check
+      - working-directory: discord
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - working-directory: discord
+        run: cargo test --locked
+        env:
+          ONLINE_SERVER: ${{ github.workspace }}/target/debug/online-server

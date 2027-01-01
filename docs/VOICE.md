@@ -59,4 +59,6 @@ As of January 2027, from Discord's documentation:
 - The local connection to a running Discord program (RPC) gives voice data only to people whom the owner of the application has listed.
 - **Activities** run only inside Discord, so they do not help a program of its own.
 
+The bot is in [discord/](../discord/README.md), with the steps to make the application for it. It has not run against Discord itself yet.
+
 That is why the first two ways in the table above come first: one needs no account at all, and the other one only the host's.

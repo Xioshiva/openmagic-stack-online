@@ -33,6 +33,7 @@ a browser. How to play with friends over the internet: [docs/RUNNING.md](docs/RU
 | `crates/client` | A client in Rust, a program to play in the terminal, and the trial: it plays games with lost connections and cheating attempts, and then compares what every player saw with the record of the game |
 | `clients/js` | A client for browsers and Node |
 | `clients/godot` | A client for Godot, with the voice signal for the mouths of characters |
+| [discord/](discord/README.md) | A Discord bot for the host: it sits in your voice channel and tells the server who speaks. A package of its own |
 
 The rules come from the engine, through its [sessions](https://github.com/Xioshiva/openmagic-stack/blob/main/docs/SESSION.md). Nothing here knows a rule
 of the game, and the engine knows nothing about this.
