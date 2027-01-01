@@ -1,0 +1,4 @@
+/target
+/online-data
+node_modules/
+.godot/

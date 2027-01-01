@@ -1,0 +1,195 @@
+# Protocol
+
+How a program talks to the server. It is JSON over a WebSocket, the same for the browser page, the 3D table,
+an AI agent, or something of your own. Messages about the game itself are those of the engine's
+[SESSION.md](https://github.com/Xioshiva/openmagic-stack/blob/main/docs/SESSION.md); this file is about everything around them.
+
+Connect to `ws://SERVER:7777/play` (`wss://` behind a proxy with a certificate). Every message is one JSON object with a `type`.
+
+- A field that the server does not know is an error, so that typing mistakes show up. A client should ignore
+  fields and messages that it does not know, because later versions add some.
+- Any request may have an `id`, a number of your choice. The server then answers it with either `{"type": "done", "id": 7}` or
+  `{"type": "error", "id": 7, "code": ..., "message": ...}`. An error without an `id` belongs to a request without one.
+- A message to the server has at most 64 KB.
+
+## A game from start to end
+
+```
+client                                                     server
+{"type": "hello", "protocol": 1, "client": "my table"}
+                                                           {"type": "welcome", "protocol": 1, ...}
+{"type": "create", "name": "Ann"}
+                                                           {"type": "seated", "room": "KXP7QD", "seat": 0, "token": "..."}
+                                                           {"type": "room", "phase": "lobby", "seats": [...], ...}
+{"type": "deck", "list": "24 Forest\n36 Timber Bear"}
+{"type": "ready", "ready": true}
+                                                           {"type": "room", ...}        after every change
+{"type": "start"}                                          only the host can do this
+                                                           {"type": "room", "phase": "playing", ...}
+                                                           {"type": "update", "game": 1, "revision": 0, ...}
+{"type": "choose", "revision": 0, "option": 0}
+                                                           {"type": "update", "game": 1, "revision": 1, ...}
+```
+
+Others come in with `{"type": "join", "room": "KXP7QD", "name": "Ben"}`.
+
+## Requests
+
+Before you have a seat:
+
+| Request | Meaning |
+|---|---|
+| `hello` | The first message. `protocol` is 1. `client` is the name of your program, for the server's log. With `"gzip": true` you get long messages compressed, see below. `key` is the server's key, if it needs one for making rooms |
+| `create` | Make a room and sit in its first seat as the host. `name` is yours, `options` see below |
+| `join` | Take a free seat: `room`, `name`. Only before the game starts |
+| `resume` | Come back to your seat after a lost connection or a restart of the server: `room`, `token`, and `seen`, how many events of the running game you already have (0 if left out). If the seat is still connected elsewhere, that connection ends |
+
+In a room, before a game and after one:
+
+| Request | Meaning |
+|---|---|
+| `deck` | Your deck: `list` is a text as in the engine's [FORMATS.md](https://github.com/Xioshiva/openmagic-stack/blob/main/docs/FORMATS.md). The error says what is wrong with it. `name` is for the others to read |
+| `ready` | `"ready": true` or `false`. You need a deck for it |
+| `options` | Host: change `options`. With another format or clock, everybody has to say again that they are ready |
+| `bot` | Host: put a bot into a free seat or change one: `seat`, `bot` (a name from `welcome.bots`), `list`, and if you like `name` |
+| `free` | Host: empty a `seat`, whoever sits there |
+| `start` | Host: begin. All players have to be ready and at least two seats taken. Free seats disappear, so look at `you` in the next `room` |
+
+During a game:
+
+| Request | Meaning |
+|---|---|
+| `choose` | `revision` of the update that you are answering, and `option`, an index of its `decision.options`. `game` may say which game it is for |
+| `take_back` | `revision` |
+| `concede` | Give up |
+| `look` | Send me the game again, with the events after the first `seen` |
+| `prefs` | What the server may answer for you, see below |
+| `stand_in` | A bot decides for `seat` from now on: `bot` is its name, or `null` to stop that. Everybody can do it for their own seat. The host can do it for players who are not connected, or who have kept everybody waiting for two minutes. Whoever comes back with `resume` decides for themselves again |
+
+At any time in a room:
+
+| Request | Meaning |
+|---|---|
+| `say` | `text` for everybody, at most 300 characters |
+| `voice` | How loud you are speaking right now: `level` from 0 to 1, see [VOICE.md](VOICE.md) |
+| `signal` | Pass `data` on to the client in seat `to`, for example to set up a voice connection between the two. The server does not look into it |
+| `record` | The game so far, for replays. Only after the game, because it holds all hidden cards |
+| `cards` | Definitions of `cards`, a list of up to 200 card numbers from views and events |
+| `ping` | Nothing, to test the connection. Give it an `id` |
+| `leave` | Give up your seat for good. During a game you concede with it. The connection ends |
+
+## Messages from the server
+
+| Message | Meaning |
+|---|---|
+| `welcome` | `protocol`, `server` (its version), `formats` (as the engine's `formats()`), `bots`, `cards` (how many it knows), `key_needed` (for making rooms) |
+| `seated` | You have a seat: `room`, `seat`, `token`. Keep the token and show it to nobody. With it, `resume` gets you back |
+| `room` | The room as it is now, see below. Comes after every change |
+| `update` | The game as you see it. Comes after every change, and is the whole state, not a difference |
+| `done`, `error` | The answer to a request |
+| `said` | `seat`, `name`, `text` |
+| `voice` | `seat` speaks this loud now: `level` from 0 to 1 |
+| `signal` | `from`, `data`: what the client in that seat sent you |
+| `cards` | `cards`: definitions by number, as text. Numbers that do not exist are missing |
+| `record` | `record`: see SESSION.md |
+| `bye` | The server ends the connection: `code` and `message`. `taken_over`: your seat is connected elsewhere. `removed`: the host freed your seat. `left`: you left. `closing`: the server stops, come back later with `resume`. `too_slow`, `too_many`, `broken` |
+
+### room
+
+```json
+{
+  "type": "room",
+  "room": "KXP7QD",
+  "phase": "playing",
+  "game": 1,
+  "host": 0,
+  "you": 1,
+  "options": {"format": "commander", "seats": 4, "pace_ms": 400, "clock": {"free_s": 30, "reserve_s": 600}, "locked": false},
+  "seats": [
+    {"kind": "player", "name": "Ann", "connected": true, "ready": true, "deck": {"name": "Cats", "cards": 100}, "stand_in": null, "left": false},
+    {"kind": "player", "name": "Ben", "connected": false, "ready": true, "deck": {"name": "", "cards": 100}, "stand_in": "rules", "left": false},
+    {"kind": "bot", "name": "Bot", "bot": "rules", "deck": {"name": "", "cards": 100}},
+    {"kind": "free"}
+  ]
+}
+```
+
+- `phase` is `lobby`, `playing` or `over`. After a game you can go on in the same room: once all players are ready again, the host starts the next one, and
+  `game` counts up. With a new `game`, `revision` and `seen` begin at 0.
+- In a game the seat is the player number of the engine.
+- `deck` is `null` until there is one. `left` is `true` for somebody who gave up their seat during this game.
+- A host who is away for a minute is followed by somebody who is there. Before and after a game, a player who is away for ten
+  minutes loses the seat.
+
+### options
+
+| Field | Meaning | If left out |
+|---|---|---|
+| `format` | Id of a format from `welcome.formats` | `commander` |
+| `seats` | 2 to 6, as far as the format allows it | 4 |
+| `pace_ms` | How long a bot waits after something visible happened, 0 to 3000 | 400 |
+| `clock` | `null` for no time limit. Otherwise a player has `free_s` seconds (5 to 3600) whenever the game comes to them, and after that `reserve_s` (0 to 36000) for the whole game. When both are used up, a bot decides that question. After the third time in a row the bot stays, until the player asks for the seat back with `stand_in` | `null` |
+| `locked` | Nobody new can join | `false` |
+
+### update
+
+The engine's update with two more fields:
+
+- `game`: which game of this room it is.
+- `clock`, if there is a time limit: `{"seat": 1, "free_ms": 12000, "reserve_ms": [600000, 480000]}`. `seat` is who uses time
+  right now, or `null`, and `reserve_ms` is for every seat. Count down on your own until the next update.
+
+You never have to ask for updates. If you are slow, you get fewer of them: the server sends the next one only when the
+last one has left, with all `events` since then. `seen` minus the number of `events` is how many events came before; if that is more than
+you have, the server left out the oldest ones.
+
+## What the server may answer for you
+
+The rules offer a choice at nearly every step, to every player. If your program answers the boring ones itself, each
+of them goes to you and back, and a turn with six players takes many seconds. So tell the server what is boring:
+
+```json
+{"type": "prefs", "stops": "useful", "stop_at": {"mine": ["upkeep"], "theirs": ["end"]}, "full_control": false,
+ "auto_pay": true, "skip": {"turn": 7, "step": "end"}}
+```
+
+| Field | Meaning | If left out |
+|---|---|---|
+| `stops` | When you are asked with priority. `always`. `possible`: whenever you could do something other than tapping for mana. `useful`: then too, but only in your main phases and after blocks, in the others' turns when they attack, after blocks and at their end, and when somebody else's spell or ability is on top of the stack | `always` |
+| `stop_at` | Steps where you are always asked on an empty stack, in your own turns and in those of others | none |
+| `full_control` | Ask me everything, except how to pay mana | `false` |
+| `auto_pay` | Pay mana costs for me: `true` unless it costs life, `"always"` even then | `false` |
+| `skip` | Go on to this `step` of this `turn`, or to the next turn without `step`: pass and attack with nothing until then. It ends when somebody does something that you could answer, at a step from `stop_at`, and when you do something. With `"whatever_happens": true` only blocks and other decisions are still asked | `null` |
+
+The message replaces all earlier ones. It counts **from the next question on**: the server never answers a question that you have already
+been asked. So to skip, send `prefs` first and then `choose` with `pass`. Without `prefs`, the server asks you everything.
+
+## Compressed messages
+
+With `"gzip": true` in `hello`, messages of more than 1 KB come as binary frames: the same JSON text, compressed with gzip. They
+become about eight times smaller. Browsers read them with `DecompressionStream('gzip')`, Godot with
+`PackedByteArray.decompress_dynamic`. What you send is always text.
+
+## Errors
+
+| Code | Meaning |
+|---|---|
+| `bad_request` | Not a valid message, or not possible in this phase |
+| `protocol` | The server speaks another version of this protocol |
+| `key` | Making rooms needs the server's key |
+| `no_room` | There is no such room |
+| `no_seat` | The room is full, locked, or its game has started |
+| `token` | The token does not fit this room |
+| `not_host` | Only the host can do this |
+| `deck` | The deck is not allowed. `problems` lists why: `[{"card", "message"}]` |
+| `not_ready` | Somebody is not ready or has no deck |
+| `too_fast` | You sent too much. The request was not handled |
+| `full` | The server has as many rooms or connections as it takes |
+| `broken` | The rules engine failed at this. The game stands as before, try something else |
+| `not_your_decision`, `stale`, `illegal`, `game_over` | As in SESSION.md. After `stale`, answer the newest update |
+
+## Limits
+
+50 requests a second and up to 150 at once, where `cards`, `record` and `signal` count as 5, and `deck` and `bot` as 10. A client that reads nothing for 30
+seconds or never answers a WebSocket ping is disconnected. Its seat stays, and `resume` gets it back. A room
+without anybody in it is closed after five minutes. If the server keeps rooms on its disk, `resume` opens it again, for 30 days.
