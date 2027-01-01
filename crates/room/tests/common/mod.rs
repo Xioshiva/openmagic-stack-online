@@ -10,7 +10,19 @@ use std::sync::OnceLock;
 
 pub fn cards() -> Cards {
     static CARDS: OnceLock<Cards> = OnceLock::new();
-    CARDS.get_or_init(|| Cards::new(rules_cards::starter_db())).clone()
+    CARDS
+        .get_or_init(|| Cards::new(rules_cards::starter_db(), rules_formats::builtin()))
+        .clone()
+}
+
+/// Every real card, and the formats that go with them.
+pub fn real_cards() -> Cards {
+    static CARDS: OnceLock<Cards> = OnceLock::new();
+    let load = || {
+        let formats = rules_formats::formats(rules_cards::MAGIC_FORMATS, rules_cards::MAGIC_POOLS);
+        Cards::new(rules_cards::full_db(), formats.unwrap())
+    };
+    CARDS.get_or_init(load).clone()
 }
 
 /// Numbers that look random, the same ones in every run.
@@ -49,6 +61,8 @@ pub struct Client {
     /// Everything else, in order.
     pub other: Vec<Value>,
     pub answers: BTreeMap<u64, Result<(), Failure>>,
+    /// What came with the last answer.
+    pub notes: Vec<String>,
     pub bye: Option<Goodbye>,
     /// Does not say that messages have left.
     pub slow: bool,
@@ -120,16 +134,11 @@ pub const SMALL: &str = "Deck\n24 Mountain\n16 Cindermaw Berserker\n10 Kiln Gamb
 
 impl Table {
     pub fn new(seed: u64, options: Options) -> Table {
-        let room = Room::create(
-            cards(),
-            random(seed),
-            0,
-            "ABCDEF".into(),
-            1,
-            Some(1),
-            who("Ann"),
-            options,
-        );
+        Self::of(cards(), seed, options)
+    }
+
+    pub fn of(cards: Cards, seed: u64, options: Options) -> Table {
+        let room = Room::create(cards, random(seed), 0, "ABCDEF".into(), 1, Some(1), who("Ann"), options);
         Self::with(room.unwrap(), seed, 0)
     }
 
@@ -228,7 +237,14 @@ impl Table {
                         c.seen = seen;
                         c.log.extend(events);
                     }
-                    "done" => drop(c.answers.insert(got.number("id").unwrap(), Ok(()))),
+                    "done" => {
+                        c.answers.insert(got.number("id").unwrap(), Ok(()));
+                        let notes = got
+                            .body
+                            .get("notes")
+                            .map(|n| serde_json::from_value(n.clone()).unwrap());
+                        c.notes = notes.unwrap_or_default();
+                    }
                     "error" if got.number("id").is_some() => {
                         let e: Failure = got.parse().unwrap();
                         c.answers.insert(e.id.unwrap(), Err(e));
@@ -252,7 +268,7 @@ impl Table {
             },
         );
         self.pump();
-        self.answer(conn, id)
+        self.answer(conn, id).map_err(|e| e.code)
     }
 
     pub fn join(&mut self, conn: Conn, name: &str) -> Result<(), ErrorCode> {
@@ -283,6 +299,11 @@ impl Table {
     }
 
     pub fn ask(&mut self, conn: Conn, request: Request) -> Result<(), ErrorCode> {
+        self.ask_why(conn, request).map_err(|e| e.code)
+    }
+
+    /// With everything that the server says about it.
+    pub fn ask_why(&mut self, conn: Conn, request: Request) -> Result<(), Failure> {
         self.next_id += 1;
         let id = self.next_id;
         self.room.handle(
@@ -297,9 +318,9 @@ impl Table {
         self.answer(conn, id)
     }
 
-    fn answer(&mut self, conn: Conn, id: u64) -> Result<(), ErrorCode> {
+    fn answer(&mut self, conn: Conn, id: u64) -> Result<(), Failure> {
         let answer = self.clients.get_mut(&conn).unwrap().answers.remove(&id);
-        answer.expect("every request is answered").map_err(|e| e.code)
+        answer.expect("every request is answered")
     }
 
     pub fn deck(&mut self, conn: Conn, list: &str) {

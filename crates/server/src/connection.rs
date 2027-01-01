@@ -161,7 +161,7 @@ impl Reader {
         self.send(&Message::Welcome(Welcome {
             protocol: PROTOCOL,
             server: env!("CARGO_PKG_VERSION").into(),
-            formats: rules_formats::builtin(),
+            formats: self.hub.cards.formats.to_vec(),
             bots: rules_bots::NAMES.iter().map(|n| n.to_string()).collect(),
             cards: self.hub.cards.db.len(),
             card_set: self.hub.config.cards.name().into(),
@@ -263,7 +263,7 @@ impl Reader {
     }
     fn done(&self, id: Option<Id>) {
         if let Some(id) = id {
-            self.send(&Message::Done { id });
+            self.send(&Message::Done { id, notes: vec![] });
         }
     }
     fn fail(&self, failure: Failure) {

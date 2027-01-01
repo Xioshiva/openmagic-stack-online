@@ -49,7 +49,7 @@ In a room, before a game and after one:
 
 | Request | Meaning |
 |---|---|
-| `deck` | Your deck: `list` is a text as in the engine's [FORMATS.md](https://github.com/Xioshiva/openmagic-stack/blob/main/docs/FORMATS.md). The error says what is wrong with it. `name` is for the others to read |
+| `deck` | Your deck: `list` is a text as in the engine's [FORMATS.md](https://github.com/Xioshiva/openmagic-stack/blob/main/docs/FORMATS.md), also one that Moxfield, Archidekt, MTGTop8 and others wrote. `done` has `notes` if something was guessed or left out, such as the commander or a maybeboard: show them to the player. The error says what is wrong with the deck. `name` is for the others to read |
 | `ready` | `"ready": true` or `false`. You need a deck for it |
 | `figure` | Which character stands for you: `figure` is a text of at most 40 letters, such as `"otter"`, or `null`. The server does not look into it; it is for clients that show players as characters, so that everybody sees the same one |
 | `options` | Host: change `options`. Send only what should change; the rest stays. With another format or clock, everybody has to say again that they are ready |
@@ -85,11 +85,11 @@ At any time in a room:
 
 | Message | Meaning |
 |---|---|
-| `welcome` | `protocol`, `server` (its version), `formats` (as the engine's `formats()`), `bots`, `cards` (how many it knows), `card_set` (`all` with the real cards, `starter` with only the engine's own), `key_needed` (for making rooms) |
+| `welcome` | `protocol`, `server` (its version), `formats` (as the engine's `formats()`: with the real cards also Standard, Modern, Brawl and so on, each with its banned cards), `bots`, `cards` (how many it knows), `card_set` (`all` with the real cards, `starter` with only the engine's own), `key_needed` (for making rooms) |
 | `seated` | You have a seat: `room`, `seat`, `token`. Keep the token and show it to nobody. With it, `resume` gets you back |
 | `room` | The room as it is now, see below. Comes after every change |
 | `update` | The game as you see it. Comes after every change, and is the whole state, not a difference |
-| `done`, `error` | The answer to a request |
+| `done`, `error` | The answer to a request. `done` has its `id`, and after `deck` and `bot` perhaps `notes`, a list of sentences for the player |
 | `said` | `seat`, `name`, `text`, and `number`, which counts the lines of the room. After `seated` the last 30 lines come again, so leave out those whose number you have |
 | `voice` | `seat` speaks this loud now: `level` from 0 to 1. About yourself only if a program with `attach` said it |
 | `voice_key` | `key`: the answer to `voice_key` |

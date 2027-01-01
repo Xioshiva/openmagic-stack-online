@@ -1,8 +1,8 @@
-use crate::decks::read_deck;
+use crate::decks::{check, read_deck};
 use crate::game::{number, Act, Clock, Running, Trouble};
 use crate::save::{SavedDeck, SavedSeat, VERSION};
 use crate::*;
-use rules_formats::{builtin, Deck, DeckRules, Format};
+use rules_formats::{Deck, DeckRules, Format};
 use rules_session::Seat as EngineSeat;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, VecDeque};
@@ -37,7 +37,8 @@ const SIGNAL_BYTES: (f64, f64) = (64_000.0, 4_000.0);
 
 pub struct Room {
     cards: Cards,
-    formats: Vec<DeckRules>,
+    /// For whoever asked: what was guessed about their deck.
+    notes: Vec<String>,
     random: Random,
     code: String,
     options: Options,
@@ -175,7 +176,7 @@ impl Room {
     ) -> Result<Room, Failure> {
         let mut room = Room {
             cards,
-            formats: builtin(),
+            notes: vec![],
             random,
             code,
             options: Options::default(),
@@ -256,7 +257,7 @@ impl Room {
         };
         let mut room = Room {
             cards,
-            formats: builtin(),
+            notes: vec![],
             random,
             code: saved.room,
             options: saved.options,
@@ -741,7 +742,7 @@ impl Room {
     }
 
     fn format(&self, id: &str) -> Result<DeckRules, Failure> {
-        let found = self.formats.iter().find(|f| f.id() == id);
+        let found = self.cards.formats.iter().find(|f| f.id() == id);
         found
             .cloned()
             .ok_or_else(|| Failure::new(ErrorCode::BadRequest, "there is no such format"))
@@ -803,24 +804,18 @@ impl Room {
     }
 
     fn check(&self, deck: &Deck) -> Outcome {
-        let format = self.format(&self.options.format)?;
-        let problems = format.check(deck, &self.cards.db);
-        let Some(first) = problems.first() else { return Ok(()) };
-        let more = match problems.len() {
-            1 => String::new(),
-            n => format!(" (and {} more)", n - 1),
-        };
-        Err(Failure {
-            message: format!("{}{more}", first.message),
-            problems: problems.into_iter().take(50).collect(),
-            ..Failure::new(ErrorCode::Deck, "")
-        })
+        check(deck, &self.format(&self.options.format)?, &self.cards)
+    }
+
+    fn read_deck(&mut self, list: &str) -> Result<Deck, Failure> {
+        let (deck, notes) = read_deck(list, &self.format(&self.options.format)?, &self.cards)?;
+        self.notes = notes;
+        Ok(deck)
     }
 
     fn set_deck(&mut self, seat: usize, list: &str, name: &str) -> Outcome {
         self.must_wait()?;
-        let deck = read_deck(list, &self.cards)?;
-        self.check(&deck)?;
+        let deck = self.read_deck(list)?;
         let name = clean(name, 40).unwrap_or_default();
         let player = self.player(seat);
         player.deck = Some(OwnDeck { name, deck });
@@ -853,8 +848,7 @@ impl Room {
             Some(Seat::Player(_)) => return fail(ErrorCode::NoSeat, "somebody sits there"),
             None => return fail(ErrorCode::NoSeat, "there is no such seat"),
         };
-        let deck = read_deck(list, &self.cards)?;
-        self.check(&deck)?;
+        let deck = self.read_deck(list)?;
         self.seats[at] = Seat::Free;
         let (old_name, old_figure) = old.unwrap_or(("Bot".into(), None));
         let name = clean_name(&who.name).unwrap_or(old_name);
@@ -1378,8 +1372,9 @@ impl Room {
     }
 
     fn answer(&mut self, conn: Conn, id: Option<Id>, done: Outcome) {
+        let notes = std::mem::take(&mut self.notes);
         match (done, id) {
-            (Ok(()), Some(id)) => self.send(conn, &Message::Done { id }),
+            (Ok(()), Some(id)) => self.send(conn, &Message::Done { id, notes }),
             (Ok(()), None) => {}
             (Err(e), id) => self.send(conn, &Message::Error(e.with_id(id))),
         }

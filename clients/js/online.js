@@ -69,7 +69,7 @@ const shapes = {
     && isList(m.events, isObject) && m.events.length <= m.seen && isObject(m.view) && isList(m.view.players, isObject)
     && (m.decision === null || isObject(m.decision) && isList(m.decision.options, o => isObject(o) && isText(o.text)))
     && (!m.clock || isObject(m.clock) && isList(m.clock.reserve_ms, isNumber) && isNumber(m.clock.free_ms)),
-  done: m => isNumber(m.id),
+  done: m => isNumber(m.id) && (m.notes === undefined || isList(m.notes, isText)),
   error: m => isText(m.code) && isText(m.message),
   said: m => isNumber(m.seat) && isText(m.name) && isText(m.text),
   voice: m => isNumber(m.seat) && Number.isFinite(m.level),
@@ -217,7 +217,10 @@ export class Online {
 
   // ---- Requests ----
 
-  /** Sends a request and waits for the answer. Rejects with an OnlineError. */
+  /**
+   * Sends a request and waits for the answer. Rejects with an OnlineError. After `deck` and `bot`,
+   * the answer can have `notes`: what the server guessed in the list, or left out.
+   */
   request(type, fields = {}) {
     return new Promise((resolve, reject) => {
       const id = this.nextId++
@@ -416,7 +419,7 @@ export class Online {
         if (m.you === null && this.seated) return
         this.room = m
         return this.emit('room', m)
-      case 'done': return this.settle(m.id, r => r.resolve(r.answer))
+      case 'done': return this.settle(m.id, r => r.resolve(r.answer ?? (m.notes && { notes: m.notes })))
       case 'error': {
         const problems = isList(m.problems, p => isText(p?.message)) ? m.problems : []
         const error = new OnlineError(m.code, m.message, problems)

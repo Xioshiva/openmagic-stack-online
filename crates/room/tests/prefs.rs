@@ -3,7 +3,6 @@
 mod common;
 use common::*;
 use online_protocol::*;
-use online_room::*;
 use rules_core::Step;
 use serde_json::{json, Value};
 
@@ -204,11 +203,7 @@ fn with_real_cards(seed: u64, list: &str) -> Table {
 }
 
 fn many_with_real_cards(seed: u64, people: u64, list: &str) -> Table {
-    let cards = Cards::new(rules_cards::full_db());
-    let (code, name) = ("ABCDEF".into(), who("Ann"));
-    let options = options("open", people as usize);
-    let room = Room::create(cards, random(seed), 0, code, 1, Some(1), name, options);
-    let mut t = Table::with(room.unwrap(), seed, 0);
+    let mut t = Table::of(real_cards(), seed, options("open", people as usize));
     t.deck(1, list);
     for conn in 2..=people {
         t.join(conn, &format!("Player{conn}")).unwrap();

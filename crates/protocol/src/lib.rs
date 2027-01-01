@@ -45,6 +45,9 @@ pub enum Message {
     Update(Box<GameView>),
     Done {
         id: Id,
+        /// What was guessed in a deck list, or left out.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        notes: Vec<String>,
     },
     Error(Failure),
     Said {

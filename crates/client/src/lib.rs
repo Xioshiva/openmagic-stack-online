@@ -130,6 +130,8 @@ pub struct Client {
     socket: WebSocket<MaybeTlsStream<TcpStream>>,
     pub welcome: Welcome,
     pub seated: Option<Seated>,
+    /// What came with the last answer: guesses about a deck list.
+    pub notes: Vec<String>,
     /// How many events of the game came so far.
     pub seen: usize,
     game: u32,
@@ -158,6 +160,7 @@ impl Client {
             socket,
             welcome,
             seated: None,
+            notes: vec![],
             seen: 0,
             game: 0,
             next_id: 1,
@@ -236,6 +239,8 @@ impl Client {
             let left = end.saturating_duration_since(Instant::now());
             let m = self.read(left)?.ok_or(lost("the server does not answer"))?;
             if m.number("id") == Some(id) {
+                let notes = m.body.get("notes").cloned();
+                self.notes = notes.and_then(|n| serde_json::from_value(n).ok()).unwrap_or_default();
                 return match &*m.kind {
                     "error" => Err(Error::Refused(m.parse().map_err(lost)?)),
                     _ => Ok(()),

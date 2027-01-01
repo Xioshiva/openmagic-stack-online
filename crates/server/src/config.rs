@@ -1,4 +1,5 @@
 use online_room::Cards;
+use rules_formats::{builtin, formats};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
@@ -79,9 +80,12 @@ impl CardSet {
         [CardSet::All, CardSet::Starter].into_iter().find(|c| c.name() == name)
     }
     pub fn load(self) -> Cards {
-        Cards::new(match self {
-            CardSet::All => rules_cards::full_db(),
-            CardSet::Starter => rules_cards::starter_db(),
-        })
+        match self {
+            CardSet::All => {
+                let formats = formats(rules_cards::MAGIC_FORMATS, rules_cards::MAGIC_POOLS);
+                Cards::new(rules_cards::full_db(), formats.expect("the engine tests them"))
+            }
+            CardSet::Starter => Cards::new(rules_cards::starter_db(), builtin()),
+        }
     }
 }

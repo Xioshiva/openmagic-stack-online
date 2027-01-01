@@ -58,6 +58,9 @@ fn prepare(w: &Words) -> Result<Client, String> {
     }
     let name = w.deck.clone();
     c.ask(Request::Deck { list, name }).map_err(words)?;
+    for note in &c.notes {
+        println!("{note}.");
+    }
     c.ask(Request::Ready { ready: true }).map_err(words)?;
     let room = &c.seated.as_ref().ok_or("no seat")?.room;
     println!(
