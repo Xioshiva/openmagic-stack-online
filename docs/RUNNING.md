@@ -23,6 +23,10 @@ the same as playing in one house. Only people you let in can reach the server.
 can find the server, so let only friends make rooms: put a long word into a file and start with `--key-file FILE`. The connection is not
 encrypted: whoever sits in between can read it, also the token that belongs to a seat.
 
+**Over the internet, through a tunnel.** Some services give a program on your computer a public `https://` address for as long as it runs, without
+touching your router, for example Cloudflare's `cloudflared tunnel --url http://localhost:7777`. Start the server with `--behind-proxy` then, and
+with `--key-file`, because the address is open to everybody who knows it. The service can read everything that passes. We have not tried this ourselves.
+
 **On a rented computer, with a name and a certificate.** Put a program in front of it that does the encryption. With [Caddy](https://caddyserver.com) this is all of its
 configuration:
 
