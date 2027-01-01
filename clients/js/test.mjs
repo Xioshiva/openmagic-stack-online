@@ -203,7 +203,7 @@ try {
     await online.request('start')
     await Promise.all([ann.over(), ben.over()])
     assert(ann.events.length > 200)
-    assert.deepEqual(heard.slice(0, 2), [{ seat: 0, name: 'Ann', text: '<b>hi</b>' }, 0.5])
+    assert.deepEqual(heard.slice(0, 2), [{ seat: 0, name: 'Ann', text: '<b>hi</b>', number: 1 }, 0.5])
 
     const numbers = online.update.view.battlefield.map(c => c.card)
     await online.cards([...numbers, ...Array.from({ length: 450 }, (_, i) => i), 0xfffffff])
