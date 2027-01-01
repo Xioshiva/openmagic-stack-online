@@ -27,7 +27,7 @@ does not, and where the code for it is.
 | make the engine fail | The game goes back to the moment before, and the others play on | `crates/room/src/game.rs` |
 | use a visitor's browser against a server | Web pages from elsewhere may not connect | `http.rs` |
 | put code or odd letters into names and chat | Control characters, invisible ones and piles of accents are taken out. Showing them as text and not as HTML is up to the client | `crates/protocol/src/code.rs` |
-| read files of the server | `--web` hands out that one folder and nothing that begins with a dot | `http.rs` |
+| read files of the server | `--web` hands out that one folder, nothing that begins with a dot, and no link that leads out of the folder | `http.rs` |
 
 ## What it does not do
 
