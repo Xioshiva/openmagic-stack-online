@@ -1031,12 +1031,25 @@ impl Room {
         }
     }
 
+    /// Who left during a game within the game only gave up that one, and is
+    /// still in the outer one when it goes on.
+    fn left_but_playing(&self) -> Option<usize> {
+        let players = self.running.as_ref()?.session.game().innermost().players();
+        let left = |seat: usize| matches!(self.seats.get(seat), Some(Seat::Player(p)) if p.left);
+        (0..players.len()).find(|seat| !players[*seat].lost && left(*seat))
+    }
+
     /// Lets the game go on until a person has to decide, or a bot has to wait.
     fn go_on(&mut self) {
         if self.phase != Phase::Playing {
             return;
         }
         for _ in 0..AT_ONCE {
+            if let Some(seat) = self.left_but_playing() {
+                if self.act(seat, Act::Concede).is_ok() {
+                    continue;
+                }
+            }
             let Some(r) = &mut self.running else { return };
             let Some(seat) = r.session.waiting_for().map(|p| p.0 as usize) else {
                 return self.finish();

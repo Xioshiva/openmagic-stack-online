@@ -200,15 +200,22 @@ fn mana_is_not_lost_without_a_word() {
 
 /// A room in which both play this list, with every real card.
 fn with_real_cards(seed: u64, list: &str) -> Table {
+    many_with_real_cards(seed, 2, list)
+}
+
+fn many_with_real_cards(seed: u64, people: u64, list: &str) -> Table {
     let cards = Cards::new(rules_cards::full_db());
     let (code, name) = ("ABCDEF".into(), who("Ann"));
-    let room = Room::create(cards, random(seed), 0, code, 1, Some(1), name, options("open", 2));
+    let options = options("open", people as usize);
+    let room = Room::create(cards, random(seed), 0, code, 1, Some(1), name, options);
     let mut t = Table::with(room.unwrap(), seed, 0);
-    t.join(2, "Bob").unwrap();
     t.deck(1, list);
-    t.deck(2, list);
+    for conn in 2..=people {
+        t.join(conn, &format!("Player{conn}")).unwrap();
+        t.deck(conn, list);
+    }
     t.ask(1, Request::Start {}).unwrap();
-    while pick(&mut t, 1, |c| c == "keep") || pick(&mut t, 2, |c| c == "keep") {}
+    while (1..=people).any(|conn| pick(&mut t, conn, |c| c == "keep")) {}
     t
 }
 
@@ -301,4 +308,81 @@ fn prefs_play_whole_games() {
         t.ask(1, Request::Start {}).unwrap();
         t.play_to_the_end();
     }
+}
+
+const WITHIN: &str = "36 Plains\n24 Shahrazad";
+
+fn whose(t: &Table, people: u64) -> u64 {
+    let asked = |conn: &u64| t[*conn].count() > 0;
+    (1..=people).find(asked).expect("somebody has to decide")
+}
+
+/// Plays until a game within the game has begun.
+fn into_the_inner_game(t: &mut Table, people: u64) {
+    for _ in 0..200 {
+        if !t[1].view()["within"].is_null() {
+            while (1..=people).any(|conn| pick(t, conn, |c| c == "keep")) {}
+            return;
+        }
+        let who = whose(t, people);
+        assert!(
+            pick(t, who, |c| c == "play_land") || pick(t, who, |c| c == "cast") || pick(t, who, |_| true),
+            "{:?}",
+            choices(t, who)
+        );
+    }
+    panic!("there was no game within the game");
+}
+
+/// It has turns and steps of its own, and these say who is asked.
+#[test]
+fn a_game_within_the_game_has_its_own_turns() {
+    let mut t = with_real_cards(8, WITHIN);
+    for conn in [1, 2] {
+        t.ask(conn, prefs(json!({"stops": "useful", "auto_pay": true})))
+            .unwrap();
+    }
+    into_the_inner_game(&mut t, 2);
+    let mut asked_in = [0, 0];
+    while asked_in.iter().any(|n| *n < 3) {
+        let who = whose(&t, 2);
+        let (view, options) = (t[who].view().clone(), choices(&t, who));
+        assert_eq!(view["within"], 1);
+        if options.contains(&"pass".to_string()) {
+            assert_eq!(view["active"], t[who].seat, "not in a turn of somebody else");
+            assert!(view["step"].as_str().unwrap().contains("main"), "{}", view["step"]);
+            asked_in[who as usize - 1] += 1;
+        }
+        // Not another game within this one.
+        assert!(pick(&mut t, who, |c| c == "play_land") || pick(&mut t, who, |c| c != "cast"));
+    }
+}
+
+/// Conceding only gives up the inner game, but who leaves does not come back for the outer one.
+#[test]
+fn who_leaves_during_a_game_within_the_game_leaves_both() {
+    let mut t = with_real_cards(8, WITHIN);
+    into_the_inner_game(&mut t, 2);
+    t.ask(2, Request::Concede {}).unwrap();
+    assert!(t[1].view()["within"].is_null(), "the outer game goes on");
+    assert!(t[1].view()["result"].is_null());
+    into_the_inner_game(&mut t, 2);
+    t.ask(2, Request::Leave {}).unwrap();
+    assert_eq!(t[1].phase(), Phase::Over);
+
+    let mut t = many_with_real_cards(8, 3, WITHIN);
+    into_the_inner_game(&mut t, 3);
+    t.ask(3, Request::Leave {}).unwrap();
+    assert_eq!(t[1].view()["within"], 1, "the two others play on");
+    t.ask(2, Request::Concede {}).unwrap();
+    let view = t[1].view();
+    assert!(view["within"].is_null());
+    let lost: Vec<_> = view["players"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["lost"] == true)
+        .collect();
+    assert_eq!(lost, [false, false, true]);
+    assert_eq!(t[1].phase(), Phase::Playing);
 }
