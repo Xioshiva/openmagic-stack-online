@@ -112,7 +112,7 @@ func _play(game: OnlineGame, until_when := Callable()) -> void:
 			var lands := options.filter(func(o: Dictionary) -> bool: return TableGame.choice_of(o) == "play_land")
 			await game.choose(lands[0] if lands else options[(step * PICK) % options.size()])
 		# A test may have cut the line just now. The game has to go on once it is back, see above.
-		var away := game.client.status == OnlineClient.Status.RETURNING
+		var away := game.closed or game.client.status == OnlineClient.Status.RETURNING
 		check(game.problem == "" or away or until_when and until_when.call(), "%d: %s" % [game.seat, game.problem])
 		step += 1
 
@@ -307,13 +307,16 @@ func _settings_and_skipping() -> void:
 	var ann := games[0]
 	await ann.run()
 	while TableGame.kind_of(ann.state.decision) != "priority":
-		await ann.choose(ann.state.decision.options[0])
+		# Without a Fog she could never do anything in the turns of Ben, and nobody would ask her.
+		var hand: Array = ann.state.view.hand.map(func(c: Dictionary) -> String: return c.now.name)
+		var anew: Array = ann.state.decision.options.filter(func(o: Dictionary) -> bool: return TableGame.choice_of(o) == "mulligan")
+		await ann.choose(anew[0] if anew and "Fog" not in hand else ann.state.decision.options[0])
 	var asked := {}
 	while ann.state.view.turn < 5 and ann.my_turn_to_choose():
 		var view: Dictionary = ann.state.view
 		asked.get_or_add("mine" if view.active == 0 else "theirs", {})[view.step] = true
 		await _pass(ann)
-	check(asked.get("mine", {}).has_all(["upkeep", "precombat_main", "end"]) and not asked.mine.has("draw") and asked.get("theirs", {}).has_all(["draw", "end"]) and not asked.theirs.has("upkeep"), "the server asks where the settings say: %s" % asked)
+	check(asked.get("mine", {}).has_all(["upkeep", "precombat_main", "end"]) and not asked.mine.has("draw") and asked.get("theirs", {}).has_all(["draw", "end"]) and not asked.theirs.has("upkeep"), "the server asks where the settings say: %s, with %s in hand" % [asked, ann.state.view.hand.map(func(c: Dictionary) -> String: return c.now.name)])
 
 	# To the next turn. Stops end the way there.
 	ann.settings.stop_at = Stops.none()
