@@ -3,6 +3,9 @@
 name: Programs
 on:
   workflow_dispatch:
+  # To see that this file still works.
+  pull_request:
+    paths: [.github/workflows/programs.yml]
 permissions:
   contents: read
 jobs:
@@ -16,6 +19,17 @@ jobs:
       - run: rustup toolchain install stable --profile minimal
       - run: rustup default stable
       - run: cargo build --release --locked -p online-server -p online-client
+      # Nobody should be the first to start these.
+      - name: Start the server and play games on it
+        shell: bash
+        working-directory: target/release
+        run: |
+          ./online-server --no-data --tries 100000 --web ../../docs > server.log 2>&1 &
+          curl --silent --show-error --fail --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:7777/health
+          curl --silent --show-error --fail --output page http://127.0.0.1:7777/PROTOCOL.md
+          ./online-cli trial --games 3 --people 3 --bots 1 --moves 200
+          cat server.log
+          kill %1
       - uses: actions/upload-artifact@v4
         with:
           name: online-${{ matrix.os }}
