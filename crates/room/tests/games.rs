@@ -91,7 +91,7 @@ fn nobody_hears_of_cards_in_other_hands() {
     for seed in 0..3 {
         let mut t = commander(4, 4, 20 + seed);
         let lists: Vec<BTreeSet<String>> = (1..=4)
-            .map(|n| read_deck(deck(n), &cards()).unwrap())
+            .map(|n| deck(n).parse::<rules_formats::Deck>().unwrap())
             .map(|d| d.main.into_iter().map(|(name, _)| name).collect())
             .collect();
         for conn in 1..=4 {

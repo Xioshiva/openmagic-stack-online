@@ -172,8 +172,9 @@ func _is_on_its_way() -> bool:
 ## What the server may answer for the player, the same as `auto_choice` does on the own computer.
 func wishes() -> Dictionary:
 	var stop_at := {}
-	for whose_turn: String in stops():
-		stop_at[whose_turn] = stops()[whose_turn].duplicate()
+	var all := stops_now()
+	for whose_turn: String in all:
+		stop_at[whose_turn] = all[whose_turn].duplicate()
 		for step: String in SHARED:
 			if step in stop_at[whose_turn]:
 				stop_at[whose_turn].append(SHARED[step])

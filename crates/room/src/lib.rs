@@ -9,6 +9,7 @@
 
 use online_protocol::*;
 use rules_core::CardDb;
+use rules_formats::DeckRules;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -16,7 +17,7 @@ mod decks;
 mod game;
 mod room;
 mod save;
-pub use decks::{read_deck, Names, MAX_CARDS_IN_DECK};
+pub use decks::{read_deck, MAX_CARDS_IN_DECK};
 pub use room::Room;
 pub use save::Saved;
 
@@ -30,13 +31,13 @@ pub type Random = Box<dyn FnMut(&mut [u8]) + Send>;
 #[derive(Clone)]
 pub struct Cards {
     pub db: Arc<CardDb>,
-    pub names: Arc<Names>,
+    pub formats: Arc<[DeckRules]>,
 }
 
 impl Cards {
-    pub fn new(db: Arc<CardDb>) -> Self {
-        let names = Arc::new(Names::new(&db));
-        Cards { db, names }
+    pub fn new(db: Arc<CardDb>, formats: Vec<DeckRules>) -> Self {
+        let formats = formats.into();
+        Cards { db, formats }
     }
 }
 

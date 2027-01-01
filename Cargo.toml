@@ -14,12 +14,12 @@ serde_json = "1"
 online-protocol = { path = "crates/protocol" }
 online-room = { path = "crates/room" }
 # The rules engine. All six need the same `rev`, see "A newer engine" in README.md.
-rules-bots = { git = "https://github.com/Xioshiva/openmagic-stack", rev = "e1a8009216202e926e9f9a32d15598b72f65731f" }
-rules-cards = { git = "https://github.com/Xioshiva/openmagic-stack", rev = "e1a8009216202e926e9f9a32d15598b72f65731f", features = ["magic"] }
-rules-core = { git = "https://github.com/Xioshiva/openmagic-stack", rev = "e1a8009216202e926e9f9a32d15598b72f65731f" }
-rules-formats = { git = "https://github.com/Xioshiva/openmagic-stack", rev = "e1a8009216202e926e9f9a32d15598b72f65731f" }
-rules-storage = { git = "https://github.com/Xioshiva/openmagic-stack", rev = "e1a8009216202e926e9f9a32d15598b72f65731f" }
-rules-session = { git = "https://github.com/Xioshiva/openmagic-stack", rev = "e1a8009216202e926e9f9a32d15598b72f65731f" }
+rules-bots = { git = "https://github.com/Xioshiva/openmagic-stack", rev = "3f5e339aa77875b9ee0efbe935ae09d5df1bb791" }
+rules-cards = { git = "https://github.com/Xioshiva/openmagic-stack", rev = "3f5e339aa77875b9ee0efbe935ae09d5df1bb791", features = ["magic"] }
+rules-core = { git = "https://github.com/Xioshiva/openmagic-stack", rev = "3f5e339aa77875b9ee0efbe935ae09d5df1bb791" }
+rules-formats = { git = "https://github.com/Xioshiva/openmagic-stack", rev = "3f5e339aa77875b9ee0efbe935ae09d5df1bb791" }
+rules-storage = { git = "https://github.com/Xioshiva/openmagic-stack", rev = "3f5e339aa77875b9ee0efbe935ae09d5df1bb791" }
+rules-session = { git = "https://github.com/Xioshiva/openmagic-stack", rev = "3f5e339aa77875b9ee0efbe935ae09d5df1bb791" }
 
 # Tests play whole games, so the engine has to be fast in them, too.
 [profile.dev]

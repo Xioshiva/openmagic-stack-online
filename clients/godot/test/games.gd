@@ -18,7 +18,7 @@ func run(arguments: PackedStringArray) -> void:
 	_port = 7800 + OS.get_process_id() % 90
 	if not check(FileAccess.file_exists(_server), "the first argument has to be the server"):
 		return
-	for one: Callable in [_two_play_and_one_gets_lost, _four_with_bots, _wrong_ones, _settings_and_skipping, _fights_on_the_table, _triggers_that_ask_again, _a_hand_that_was_sent_back, _the_server_restarts]:
+	for one: Callable in [_two_play_and_one_gets_lost, _four_with_bots, _wrong_ones, _settings_and_skipping, _turns_end_when_the_player_says_so, _fights_on_the_table, _triggers_that_ask_again, _a_hand_that_was_sent_back, _the_server_restarts]:
 		if _only and not one.get_method().trim_prefix("_") in _only:
 			continue
 		var since := Time.get_ticks_msec()
@@ -85,7 +85,7 @@ func _begin(players: Array[OnlineClient], settings := {}) -> Array[OnlineGame]:
 			return out
 		await OnlineGame.prepare(one)
 		var game := OnlineGame.new(one)
-		game.settings = {"stops": "useful", "stop_at": Stops.none(), "auto_pay": true, "delay": 0.0}.merged(settings, true)
+		game.settings = {"stops": "useful", "end_turn": false, "stop_at": Stops.none(), "auto_pay": true, "delay": 0.0}.merged(settings, true)
 		out.append(game)
 	return out
 
@@ -362,6 +362,30 @@ func _settings_and_skipping() -> void:
 	check(ann.state.view.players[0].mana[4] == lands - 1 and ann.free_mana().size() == 1, "one is taken back: %s" % [ann.state.view.players[0].mana])
 	games[1].close()
 	_end(players, games)
+
+
+## With nothing but lands there is nothing to do after the first one, and the server would end the turn by itself.
+func _turns_end_when_the_player_says_so() -> void:
+	_start_server(["--no-data"])
+	for end_turn: bool in [true, false]:
+		var players := await _room(["Ann", "Ben"], {"format": "open", "seats": 2, "pace_ms": 0}, ["60 Forest"])
+		var games := await _begin(players, {"end_turn": end_turn})
+		_pass_all(games[1])
+		var ann := games[0]
+		await ann.run()
+		while ann.state.view.active != 0 or ann.state.view.step != "precombat_main":
+			await _pass(ann)
+		for round in 3:
+			var turn: int = ann.state.view.turn
+			await _play_land(ann)
+			var now := [ann.state.view.turn, ann.state.view.step]
+			if end_turn:
+				check(now == [turn, "postcombat_main"], "her turn waits for her: %s" % [now])
+				await ann.skip_to()
+				now = [ann.state.view.turn, ann.state.view.step]
+			check(now == [turn + 2, "precombat_main"], "and then it is her turn again: %s after %d" % [now, turn])
+		games[1].close()
+		_end(players, games)
 
 
 ## The server knows nothing of what a player always answers, or that triggers go on the stack by themselves. So the client

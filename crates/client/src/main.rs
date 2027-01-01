@@ -14,8 +14,10 @@ online-cli trial [OPTIONS]   try a server out with many whole games
   --name NAME         what the others call you
   --join CODE         the room
   --deck NAME|FILE    commander-fliers, commander-life, commander-rot, commander-spells,
-                      or a text file with lines such as `1 Forest`
-  --format FORMAT     of a new room: commander, sixty_card, limited, open (commander)
+                      one of the engine's ready-made decks such as \"Blue: merfolk\",
+                      or a text file, also one from Moxfield and the like
+  --format FORMAT     of a new room: commander, standard, modern, pauper, brawl, open and
+                      others, see docs/FORMATS.md of the engine (commander)
   --seats NUMBER      of a new room (2)
   --bots NUMBER       computer players in a new room, or in each game of a trial (0)
   --brain BOT         for `bot`: rules or random (rules)
@@ -95,6 +97,10 @@ fn words(args: impl Iterator<Item = String>) -> Result<Words, String> {
 /// A bundled deck by its name, or a file.
 pub fn deck(name: &str) -> Result<String, String> {
     if let Some((_, list)) = rules_cards::DECKS.iter().find(|(n, _)| *n == name) {
+        return Ok(list.to_string());
+    }
+    let ready = rules_formats::ready_decks(rules_cards::MAGIC_DECKS);
+    if let Some((_, list)) = ready.iter().find(|(n, _)| *n == name) {
         return Ok(list.to_string());
     }
     std::fs::read_to_string(name).map_err(|e| format!("there is no deck and no file {name}: {e}"))

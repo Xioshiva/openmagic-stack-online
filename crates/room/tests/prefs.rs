@@ -3,7 +3,6 @@
 mod common;
 use common::*;
 use online_protocol::*;
-use online_room::*;
 use rules_core::Step;
 use serde_json::{json, Value};
 
@@ -140,6 +139,29 @@ fn marked_steps_and_full_control() {
     assert!(upkeeps > 1);
 }
 
+/// With nothing but lands, nothing is left to do after the first one of a turn.
+#[test]
+fn the_own_turn_waits_for_its_end() {
+    for end_turn in [false, true] {
+        let mut t = start(5, "Deck\n60 Forest");
+        for conn in [1, 2] {
+            t.ask(conn, prefs(json!({"stops": "useful", "end_turn": end_turn})))
+                .unwrap();
+        }
+        let mut waited = 0;
+        for _ in 0..40 {
+            let who = asked(&t);
+            if step(&t).1 == "postcombat_main" {
+                assert_eq!(t[who].view()["active"], t[who].seat);
+                waited += 1;
+            }
+            assert!(pick(&mut t, who, |c| c == "play_land") || pick(&mut t, who, |c| c == "pass"));
+        }
+        assert_eq!(waited > 10, end_turn, "{waited}");
+        assert!(end_turn || waited == 0, "{waited}");
+    }
+}
+
 #[test]
 fn skipping_to_the_end_of_the_turn() {
     let mut t = start(4, FOREST);
@@ -204,11 +226,7 @@ fn with_real_cards(seed: u64, list: &str) -> Table {
 }
 
 fn many_with_real_cards(seed: u64, people: u64, list: &str) -> Table {
-    let cards = Cards::new(rules_cards::full_db());
-    let (code, name) = ("ABCDEF".into(), who("Ann"));
-    let options = options("open", people as usize);
-    let room = Room::create(cards, random(seed), 0, code, 1, Some(1), name, options);
-    let mut t = Table::with(room.unwrap(), seed, 0);
+    let mut t = Table::of(real_cards(), seed, options("open", people as usize));
     t.deck(1, list);
     for conn in 2..=people {
         t.join(conn, &format!("Player{conn}")).unwrap();

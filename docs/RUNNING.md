@@ -25,7 +25,10 @@ encrypted: whoever sits in between can read it, also the token that belongs to a
 
 **Over the internet, through a tunnel.** Some services give a program on your computer a public `https://` address for as long as it runs, without
 touching your router, for example Cloudflare's `cloudflared tunnel --url http://localhost:7777`. Start the server with `--behind-proxy` then, and
-with `--key-file`, because the address is open to everybody who knows it. The service can read everything that passes. We have not tried this ourselves.
+with `--key-file`, because the address is open to everybody who knows it. The service can read everything that passes, and the address is
+a new one at every start. Leave `--listen` as it is, so that nobody reaches the server past the tunnel. Players need only the address and the code of a
+room; whoever makes one needs the key too. Tried on Windows with cloudflared 2026.12.2: the page opens, somebody joined a room that way, and a room
+without the key was refused.
 
 **On a rented computer, with a name and a certificate.** Put a program in front of it that does the encryption. With [Caddy](https://caddyserver.com) this is all of its
 configuration:

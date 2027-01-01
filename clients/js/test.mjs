@@ -184,6 +184,18 @@ try {
 
   await startServer()
 
+  await step('a deck list from elsewhere, in a real format', async () => {
+    const online = new Online(`localhost:${port}`)
+    await online.create('Ann', { format: 'modern', seats: 2 })
+    assert(online.welcome.formats.find(f => f.id === 'modern').banned.length > 20)
+    const deck = list => online.request('deck', { list })
+    assert.equal(await deck('4 Lightning Bolt\n56 Mountain'), undefined)
+    const { notes } = await deck('4x lightning bolt (2x2) 117 [Burn]\n56x Mountain (one) 275 [Land]\n1x Duress (m21) 96 [Maybeboard{noDeck}]')
+    assert.equal(notes.length, 1)
+    await assert.rejects(deck('4 Black Lotus\n56 Mountain'), e => e.code === 'deck' && e.problems[0].card === 'Black Lotus')
+    await online.leave()
+  })
+
   await step('a whole game between two', async () => {
     const [ann, ben] = [new Player('Ann'), new Player('Ben')]
     const { online } = ann
