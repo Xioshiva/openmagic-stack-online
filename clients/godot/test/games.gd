@@ -459,13 +459,13 @@ func _fights_on_the_table() -> void:
 	var games := await _begin(players)
 	var most := [0, 0]
 	for game in games:
-		game.changed.connect(func(_events: Array) -> void:
-			for a: Dictionary in game.state.view.combat:
-				most[1] = maxi(most[1], a.blockers.size())
+		game.changed.connect(func(events: Array) -> void:
+			# The server may be past the fight already when it tells of it.
+			most[1] += events.filter(func(e: Dictionary) -> bool: return e.event.type == "blocked").size()
 			most[0] = maxi(most[0], game.state.view.combat.size()))
 	# Until it happened, however the cards fall.
 	await _play_together(games, func() -> bool: return games[0].table_turn > 5 and most[0] > 1 and most[1] > 0)
-	check(most[0] > 1 and most[1] > 0, "fights with several creatures: %s" % [most])
+	check(most[0] > 1 and most[1] > 0, "attackers at once, and blocks: %s" % [most])
 	_end(players, games)
 
 
