@@ -188,13 +188,13 @@ become about eight times smaller. Browsers read them with `DecompressionStream('
 | `not_host` | Only the host can do this |
 | `deck` | The deck is not allowed. `problems` lists why: `[{"card", "message"}]` |
 | `not_ready` | Somebody is not ready or has no deck |
-| `too_fast` | You sent too much. The request was not handled |
+| `too_fast` | You sent too much, or tried too many codes, tokens or keys. The request was not handled |
 | `full` | The server has as many rooms or connections as it takes |
 | `broken` | The rules engine failed at this. The game stands as before, try something else |
 | `not_your_decision`, `stale`, `illegal`, `game_over` | As in SESSION.md. After `stale`, answer the newest update |
 
 ## Limits
 
-50 requests a second and up to 150 at once, where `cards`, `record` and `signal` count as 5, and `deck` and `bot` as 10. A client that reads nothing for 30
+50 requests a second and up to 150 at once, where `cards`, `record` and `signal` count as 5, and `deck` and `bot` as 10. Chat is six lines at once and one more every two seconds; `signal` passes on 64 KB at once and 4 KB more every second. From one address, 15 new rooms or wrong codes, tokens and keys in a minute. A client that reads nothing for 30
 seconds or never answers a WebSocket ping is disconnected. Its seat stays, and `resume` gets it back. A room
 without anybody in it is closed after five minutes. If the server keeps rooms on its disk, `resume` opens it again, for 30 days.

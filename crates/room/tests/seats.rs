@@ -528,6 +528,19 @@ fn talking() {
     assert_eq!(t[3].other.last().unwrap()["from"], 0);
     assert_eq!(t.ask(1, signal(0)), Err(ErrorCode::NoSeat));
     assert_eq!(t.ask(1, signal(77)), Err(ErrorCode::NoSeat));
+    // Nobody can bury the others under messages.
+    let line = |t: &mut Table| t.ask(1, Request::Say { text: "again".into() });
+    let said = (0..20).filter(|_| line(&mut t).is_ok()).count();
+    assert_eq!(said, 6);
+    assert_eq!(line(&mut t), Err(ErrorCode::TooFast));
+    t.wait(10_000);
+    line(&mut t).unwrap();
+    let big = |t: &mut Table| {
+        let data = serde_json::Value::String("x".repeat(15_000));
+        t.ask(1, Request::Signal { to: 2, data })
+    };
+    let passed = (0..20).filter(|_| big(&mut t).is_ok()).count();
+    assert_eq!(passed, 4);
     let long = serde_json::Value::String("x".repeat(20_000));
     assert_eq!(
         t.ask(1, Request::Signal { to: 2, data: long }),

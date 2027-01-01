@@ -28,6 +28,11 @@ const AT_ONCE: usize = 50;
 /// A game that takes more than this to describe is not fun any more.
 const MAX_UPDATE: usize = 16 * 1024 * 1024;
 const MAX_SIGNAL: usize = 16 * 1024;
+/// Chat lines at once, and how many more come back in a second.
+const CHAT_LINES: (f64, f64) = (6.0, 0.5);
+/// The same for the bytes that one player passes on to others with `signal`.
+/// Setting up a call takes a few thousand.
+const SIGNAL_BYTES: (f64, f64) = (64_000.0, 4_000.0);
 
 pub struct Room {
     cards: Cards,
@@ -90,6 +95,32 @@ struct Player {
     left: bool,
     /// How loud they speak, and since when.
     voice: (f32, u64),
+    chat: Budget,
+    signals: Budget,
+}
+
+/// Fills up steadily, and everything that is sent takes something out. So
+/// nobody can bury the others under messages.
+struct Budget {
+    left: f64,
+    at: u64,
+}
+
+impl Budget {
+    fn full((most, _): (f64, f64), now: u64) -> Budget {
+        Budget { left: most, at: now }
+    }
+
+    fn take(&mut self, (most, a_second): (f64, f64), now: u64, cost: f64) -> Outcome {
+        let passed = now.saturating_sub(self.at) as f64 / 1000.0;
+        self.left = (self.left + passed * a_second).min(most);
+        self.at = now;
+        if self.left < cost {
+            return fail(ErrorCode::TooFast, "that is too much at once; wait a moment");
+        }
+        self.left -= cost;
+        Ok(())
+    }
 }
 
 struct Link {
@@ -219,6 +250,8 @@ impl Room {
                 played,
                 left,
                 voice: (0.0, now),
+                chat: Budget::full(CHAT_LINES, now),
+                signals: Budget::full(SIGNAL_BYTES, now),
             }),
         };
         let mut room = Room {
@@ -428,6 +461,8 @@ impl Room {
             played: 0,
             left: false,
             voice: (0.0, self.now),
+            chat: Budget::full(CHAT_LINES, self.now),
+            signals: Budget::full(SIGNAL_BYTES, self.now),
         });
         self.connect(conn, seat, token, 0);
         Ok(())
@@ -1142,6 +1177,8 @@ impl Room {
         let Some(text) = clean(text, MAX_TEXT) else {
             return fail(ErrorCode::BadRequest, "there is no text");
         };
+        let now = self.now;
+        self.player(seat).chat.take(CHAT_LINES, now, 1.0)?;
         let name = self.player(seat).name.clone();
         let text = Message::Said { seat, name, text }.to_json();
         self.chat.push_back(text.clone());
@@ -1262,13 +1299,16 @@ impl Room {
     }
 
     fn signal(&mut self, seat: usize, to: usize, data: serde_json::Value) -> Outcome {
-        if data.to_string().len() > MAX_SIGNAL {
+        let size = data.to_string().len();
+        if size > MAX_SIGNAL {
             return fail(ErrorCode::BadRequest, format!("data has at most {MAX_SIGNAL} bytes"));
         }
         let conn = self.links().find(|(i, _)| *i == to && to != seat).map(|(_, l)| l.conn);
         let Some(conn) = conn else {
             return fail(ErrorCode::NoSeat, "nobody is connected there");
         };
+        let now = self.now;
+        self.player(seat).signals.take(SIGNAL_BYTES, now, size as f64)?;
         self.send(conn, &Message::Signal { from: seat, data });
         Ok(())
     }
