@@ -11,6 +11,8 @@ mod code;
 mod request;
 pub use code::*;
 pub use request::*;
+/// What the server may answer for a player. The engine has it for every interface.
+pub use rules_session::{Always, AutoPay, Habit, Prefs, Skip, StopAt, Stops};
 
 pub const PROTOCOL: u32 = 1;
 /// Bytes in one message to the server.

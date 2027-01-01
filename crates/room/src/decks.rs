@@ -46,9 +46,7 @@ impl Names {
 pub fn read_deck(list: &str, cards: &Cards) -> Result<Deck, Failure> {
     let bad = |message: String| Failure::new(ErrorCode::Deck, message);
     let mut deck: Deck = list.parse().map_err(bad)?;
-    let parts = [&deck.main, &deck.sideboard, &deck.attractions];
-    let total: u64 =
-        parts.iter().map(|p| Deck::count(p)).sum::<u64>() + (deck.commanders.len() + deck.stickers.len()) as u64;
+    let total = deck.size();
     if total > MAX_CARDS_IN_DECK {
         return Err(bad(format!(
             "a deck has at most {MAX_CARDS_IN_DECK} cards, this one has {total}"

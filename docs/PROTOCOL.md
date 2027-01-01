@@ -162,7 +162,7 @@ of them goes to you and back, and a turn with six players takes many seconds. So
 
 ```json
 {"type": "prefs", "stops": "useful", "stop_at": {"mine": ["upkeep"], "theirs": ["end"]}, "full_control": false,
- "auto_pay": true, "skip": {"turn": 7, "step": "end"}}
+ "auto_pay": true, "skip": {"turn": 7, "step": "end"}, "triggers": [{"card": "Dawn Herald", "yes": true}]}
 ```
 
 | Field | Meaning | If left out |
@@ -172,9 +172,17 @@ of them goes to you and back, and a turn with six players takes many seconds. So
 | `full_control` | Ask me everything, except how to pay mana | `false` |
 | `auto_pay` | Pay mana costs for me: `true` unless it costs life, `"always"` even then | `false` |
 | `skip` | Go on to this `step` of this `turn`, or to the next turn without `step`: pass and attack with nothing until then. You are still asked when somebody does something that you could answer, when mana would be lost, and at a step from `stop_at`. If you pass then, it goes on; if you do something else, it ends. With `"whatever_happens": true` only blocks and other decisions are still asked | `null` |
+| `order_triggers` | Put my triggers that wait together on the stack in the order in which they are offered | `false` |
+| `triggers` | What I always say to a trigger that asks whether to do or pay something, by the name of its `card`, for at most 200. With `question` only to this question, word for word, for cards with several triggers | none |
 
 The message replaces all earlier ones. It counts **from the next question on**: the server never answers a question that you have already
 been asked. So to skip, send `prefs` first and then `choose` with `pass`. Without `prefs`, the server asks you everything.
+
+A question of the kind `look` has only the option `done`, and the server still asks it: an effect shows you the cards in
+`view.looking_at`. Show them, and send `done` when the player has seen them.
+
+These are the engine's own `prefs`, so games on one computer can use the same ones, see its
+[SESSION.md](https://github.com/Xioshiva/openmagic-stack/blob/main/docs/SESSION.md).
 
 ## Compressed messages
 

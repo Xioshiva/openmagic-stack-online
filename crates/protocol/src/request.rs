@@ -1,7 +1,6 @@
 //! What clients send. Everything in here comes from strangers.
 
 use crate::*;
-use rules_core::Step;
 
 /// A request with the number that its answer carries.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -258,66 +257,6 @@ pub struct Clock {
     pub reserve_s: u64,
 }
 
-/// What the server may answer for a player.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Prefs {
-    pub stops: Stops,
-    pub stop_at: StopAt,
-    pub full_control: bool,
-    pub auto_pay: AutoPay,
-    pub skip: Option<Skip>,
-}
-
-/// When a player with priority is asked.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Stops {
-    Useful,
-    Possible,
-    #[default]
-    Always,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct StopAt {
-    /// In the player's own turns.
-    pub mine: Vec<Step>,
-    pub theirs: Vec<Step>,
-}
-
-/// `false`, `true`, or `"always"`, even if it costs life.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum AutoPay {
-    If(bool),
-    Word(Always),
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Always {
-    Always,
-}
-impl Default for AutoPay {
-    fn default() -> Self {
-        AutoPay::If(false)
-    }
-}
-
-/// Where a player wants to go on to.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Skip {
-    pub turn: u32,
-    /// Without it, to the next turn.
-    #[serde(default)]
-    pub step: Option<Step>,
-    /// Also past what others do, and past marked stops.
-    #[serde(default)]
-    pub whatever_happens: bool,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -402,12 +341,13 @@ mod tests {
         let all = read(json!({"type": "prefs"})).unwrap();
         assert_eq!(all.request, Request::Prefs(Prefs::default()));
         let v = json!({"type": "prefs", "stops": "useful", "auto_pay": "always", "stop_at": {"mine": ["upkeep"]},
-            "skip": {"turn": 3, "step": "end"}});
+            "skip": {"turn": 3, "step": "end"}, "triggers": [{"card": "Soul Warden", "yes": true}]});
         let Request::Prefs(p) = read(v).unwrap().request else {
             panic!()
         };
         assert_eq!(p.auto_pay, AutoPay::Word(Always::Always));
-        assert_eq!(p.stop_at.mine, [Step::Upkeep]);
+        assert_eq!(p.stop_at.mine, [rules_core::Step::Upkeep]);
         assert!(!p.skip.unwrap().whatever_happens);
+        assert!(p.triggers[0].yes && !p.order_triggers);
     }
 }
