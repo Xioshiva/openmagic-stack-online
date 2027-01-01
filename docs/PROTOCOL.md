@@ -161,14 +161,15 @@ The rules offer a choice at nearly every step, to every player. If your program 
 of them goes to you and back, and a turn with six players takes many seconds. So tell the server what is boring:
 
 ```json
-{"type": "prefs", "stops": "useful", "stop_at": {"mine": ["upkeep"], "theirs": ["end"]}, "full_control": false,
- "auto_pay": true, "skip": {"turn": 7, "step": "end"}, "triggers": [{"card": "Dawn Herald", "yes": true}]}
+{"type": "prefs", "stops": "useful", "stop_at": {"mine": ["upkeep"], "theirs": ["end"]}, "end_turn": true,
+ "full_control": false, "auto_pay": true, "skip": {"turn": 7, "step": "end"}, "triggers": [{"card": "Dawn Herald", "yes": true}]}
 ```
 
 | Field | Meaning | If left out |
 |---|---|---|
 | `stops` | When you are asked with priority. `always`. `possible`: whenever you could do something other than tapping for mana. `useful`: then too, but only in your main phases and after blocks, in the others' turns when they attack, after blocks and at their end, and when somebody else's spell or ability is on top of the stack. Both also ask when mana would be lost at the end of the step that you could still use, or that you have just tapped for | `always` |
 | `stop_at` | Steps where you are always asked on an empty stack, in your own turns and in those of others | none |
+| `end_turn` | My own turn only goes past its second main phase when I say so, even if nothing is left to do. A `skip` goes past it | `false` |
 | `full_control` | Ask me everything, except how to pay mana | `false` |
 | `auto_pay` | Pay mana costs for me: `true` unless it costs life, `"always"` even then | `false` |
 | `skip` | Go on to this `step` of this `turn`, or to the next turn without `step`: pass and attack with nothing until then. You are still asked when somebody does something that you could answer, when mana would be lost, and at a step from `stop_at`. If you pass then, it goes on; if you do something else, it ends. With `"whatever_happens": true` only blocks and other decisions are still asked | `null` |

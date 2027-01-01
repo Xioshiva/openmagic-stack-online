@@ -139,6 +139,29 @@ fn marked_steps_and_full_control() {
     assert!(upkeeps > 1);
 }
 
+/// With nothing but lands, nothing is left to do after the first one of a turn.
+#[test]
+fn the_own_turn_waits_for_its_end() {
+    for end_turn in [false, true] {
+        let mut t = start(5, "Deck\n60 Forest");
+        for conn in [1, 2] {
+            t.ask(conn, prefs(json!({"stops": "useful", "end_turn": end_turn})))
+                .unwrap();
+        }
+        let mut waited = 0;
+        for _ in 0..40 {
+            let who = asked(&t);
+            if step(&t).1 == "postcombat_main" {
+                assert_eq!(t[who].view()["active"], t[who].seat);
+                waited += 1;
+            }
+            assert!(pick(&mut t, who, |c| c == "play_land") || pick(&mut t, who, |c| c == "pass"));
+        }
+        assert_eq!(waited > 10, end_turn, "{waited}");
+        assert!(end_turn || waited == 0, "{waited}");
+    }
+}
+
 #[test]
 fn skipping_to_the_end_of_the_turn() {
     let mut t = start(4, FOREST);
