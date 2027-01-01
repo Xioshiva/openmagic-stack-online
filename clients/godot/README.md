@@ -95,7 +95,7 @@ They take about 20 seconds and use ports from 7800 to 7899. The microphone itsel
 
 ## What the 3D table has to change
 
-`3d-table-online.patch` has all of this. It was made with `git diff` against commit **3886e97** of the table and holds a copy of `online/`.
+`3d-table-online.patch` has all of this. It was made with `git diff` against commit **a55c5d5** of the table and holds a copy of `online/`.
 `git apply 3d-table-online.patch`, then `test/online.gd` there plays over a server with the whole table, without a picture.
 
 **project.godot**: the microphone.
@@ -120,14 +120,14 @@ driver/enable_input=true
 | `_ready` | | One `OnlineClient` and one `Microphone` for as long as the program runs. `updated` calls the new `_join_game`, which begins when the start screen is open and `room.phase` is `playing` |
 | `faces_of` | `CardBook` of the own engine knows all card numbers | The server counts its own cards, so `_faces.definition` is `online.cards.definition` in its games, and is set back in the early return of `faces_of` |
 | `faces_of`, `play` | the player chose the pack | `welcome.card_set`: with `all` the real cards and their pictures, otherwise the starter set |
-| `wish.sitting` | the start screen knows who sits where | The new `_sitting_online`: every seat has the `figure` of its player, the `id` from `look.characters()`. It gives the same result at every table with the same look. Portraits and colours follow from it |
+| `wish.sitting` | the start screen knows who sits where | The new `_sitting_online`: every seat has the `figure` of its player, the `id` from `look.characters()`. It gives the same result at every table with the same look. `play` gives a character that is there twice other colours, as before. Portraits and colours follow from it |
 | `_save_by_itself`, `save_record` | `engine.record()` is this game | Nothing to save, the server does. Without this, `Saves` would write the last game of the own engine under a wrong name |
 | `play_again` | `engine.start` with the old setup | Back to the room, where everybody says again that they are ready |
 | `leave` | the game ends | `online.close()`, the seat stays. `online.seat_to_keep()` is in the settings for the way back |
 | `play` | | The new `_add_others`: `Voices`, and the `OnlineBar` |
 
 **view/start_screen.gd and .tscn**: a button "With others" beside "Saved" (the row was full, so that is shorter now). It opens the new
-`view/online_panel.gd` at the side: address, key, code, making a room, the seats, bots, ready, begin, chat and microphone. Name, character,
+`view/online_panel.gd` at the side: address, key, code, making a room, the seats, bots, ready, begin, the last lines of the chat, and the microphone. Name, character,
 deck and format come from what was chosen at the left. The server checks the deck, so the own engine need not know its cards.
 
 **looks/table_character.gd**: what a character needs is one line, `var spoken := Vector3.ZERO`. The simple characters have no mouth and nod a
@@ -148,6 +148,5 @@ moments. The journal escapes names already, and it is the only place with BBCode
 
 Nothing to change in `game/`: `OnlineGame` answers the journal's questions for cards as the engine would.
 
-Limits: the table has four sides (`TableLayout.TURNS`), and rooms can have six seats. The patch makes rooms for four and says so when a
-larger game begins. Two things a person has to look at, because nobody saw them yet: how the panel and the bar look, and whether the mouths
+The table and the server both have room for six. If a server lets more play, the patch says so and leaves. Two things a person has to look at, because nobody saw them yet: how the panel and the bar look, and whether the mouths
 move as they should.
