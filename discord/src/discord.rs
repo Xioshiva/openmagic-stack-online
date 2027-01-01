@@ -13,9 +13,12 @@ use songbird::driver::{DecodeConfig, DecodeMode};
 use songbird::events::context_data::DisconnectReason;
 use songbird::{Config, CoreEvent, Event, EventContext, Songbird};
 use std::collections::HashMap;
+use std::error::Error;
 use std::fmt::Write;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
+use tokio::time::sleep;
 
 /// `GUILDS` tells about channels, `GUILD_VOICE_STATES` who is in them. Neither is privileged.
 pub const INTENTS: GatewayIntents = GatewayIntents::GUILDS.union(GatewayIntents::GUILD_VOICE_STATES);
@@ -182,6 +185,7 @@ impl Bot {
             self.leave(&context.http, guild, old, "I was called again, so I stop here.")
                 .await;
         }
+        self.be_outside(context, guild).await;
         let (ears, over) = Ears::attach(self.place(command)).await?;
         let ears = Arc::new(ears);
         ears.with(|l| l.set_people(people_in(context, guild, channel)));
@@ -227,6 +231,7 @@ impl Bot {
         let call = self.voice.get_or_insert(guild);
         {
             let mut call = call.lock().await;
+            call.remove_all_global_events();
             for event in [
                 CoreEvent::SpeakingStateUpdate,
                 CoreEvent::VoiceTick,
@@ -236,10 +241,37 @@ impl Bot {
             }
         }
         let joined = self.voice.join(guild, channel).await;
-        if joined.is_err() {
-            let _ = self.voice.remove(guild).await;
+        if let Err(error) = &joined {
+            let why = error.source().map(|e| format!(": {e}")).unwrap_or_default();
+            eprintln!("The bot could not join a voice channel, {error}{why}");
+            self.drop_call(guild).await;
         }
         joined.map(|_| ())
+    }
+
+    /// Leaves the voice channel, and forgets who listens to it.
+    async fn drop_call(&self, guild: GuildId) {
+        if let Some(call) = self.voice.get(guild) {
+            call.lock().await.remove_all_global_events();
+        }
+        // Fails if we have been thrown out already.
+        let _ = self.voice.remove(guild).await;
+    }
+
+    /// Waits until Discord has confirmed that we left the last voice channel. Otherwise that would
+    /// look as if we were thrown out of the next one. We may also still be in one because the
+    /// program ended suddenly.
+    async fn be_outside(&self, context: &Context, guild: GuildId) {
+        let own = context.cache.current_user().id;
+        for _ in 0..2 {
+            for _ in 0..20 {
+                if channel_of(context, guild, own).is_none() {
+                    return;
+                }
+                sleep(Duration::from_millis(100)).await;
+            }
+            let _ = self.voice.get_or_insert(guild).lock().await.leave().await;
+        }
     }
 
     /// Ends it when the game server or the voice channel does.
@@ -274,8 +306,7 @@ impl Bot {
     }
 
     async fn leave(&self, http: &Http, guild: GuildId, table: Table, why: &str) {
-        // Also fails if we have been thrown out already.
-        let _ = self.voice.remove(guild).await;
+        self.drop_call(guild).await;
         if let Err(error) = say(http, table.channel, why).await {
             eprintln!("A message could not be sent: {}", describe(&error));
         }
@@ -348,7 +379,7 @@ impl Bot {
         if table.ears.is_away() {
             text += "The connection to the game server is lost. I am trying to get it back.\n";
         }
-        Ok(text)
+        Ok(text.trim_end().into())
     }
 
     /// Somebody has come, gone or changed their name, or we were moved ourselves.
