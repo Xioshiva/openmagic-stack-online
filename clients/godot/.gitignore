@@ -1,0 +1,3 @@
+.godot/
+# A copy of some scripts of the 3D table, which get_table.sh fetches for the tests.
+/table/

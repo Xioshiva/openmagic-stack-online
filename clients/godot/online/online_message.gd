@@ -1,0 +1,138 @@
+class_name OnlineMessage
+extends RefCounted
+## Reads what a server sends. Everything in it comes from a stranger, so nothing here trusts it.
+
+## How long an unpacked message may be. The server never sends more than half of that.
+const LONGEST := 32 * 1024 * 1024
+## How deep lists may lie in lists.
+const DEEPEST := 60
+const EXACT := 9007199254740992.0
+
+
+## The message of one frame of the connection, or nothing if it is none. Long ones come packed with gzip.
+static func read(bytes: PackedByteArray, is_text: bool) -> Dictionary:
+	var plain := bytes if is_text else bytes.decompress_dynamic(LONGEST, FileAccess.COMPRESSION_GZIP)
+	var text := plain.get_string_from_utf8()
+	var json := JSON.new()
+	if json.parse(text) != OK or not json.data is Dictionary or not json.data.get("type") is String:
+		return {}
+	var out: Dictionary = json.data
+	if out.type == "record":
+		# It is for the engine, and has numbers that Godot would round.
+		return {"type": "record", "record": _inside(text, "record")}
+	whole(out)
+	return out
+
+
+## Makes the whole numbers in lists and dictionaries whole again, and returns the value itself. JSON makes every number a
+## float, but the table compares and looks things up with ints, as the engine on the own computer gives them.
+static func whole(value: Variant, depth := 0) -> Variant:
+	match typeof(value):
+		TYPE_FLOAT:
+			return int(value) if value == floorf(value) and absf(value) < EXACT else value
+		TYPE_ARRAY:
+			for i: int in value.size():
+				var one: Variant = value[i]
+				if typeof(one) >= TYPE_DICTIONARY or typeof(one) == TYPE_FLOAT:
+					value[i] = whole(one, depth + 1) if depth < DEEPEST else null
+		TYPE_DICTIONARY:
+			for key: Variant in value:
+				var one: Variant = value[key]
+				if typeof(one) >= TYPE_DICTIONARY or typeof(one) == TYPE_FLOAT:
+					value[key] = whole(one, depth + 1) if depth < DEEPEST else null
+	return value
+
+
+## The text of the field with this name, if it is a dictionary and the last field.
+static func _inside(text: String, field: String) -> String:
+	var at := text.find("\"%s\":{" % field)
+	var out := text.substr(at + field.length() + 3).strip_edges().trim_suffix("}") if at >= 0 else ""
+	return out if JSON.new().parse(out) == OK else ""
+
+
+# ---- Fields that may be missing or something else ----
+
+static func number(from: Dictionary, field: String, otherwise := 0) -> int:
+	var found: Variant = from.get(field)
+	return found if found is int else otherwise
+
+
+static func words(from: Dictionary, field: String, otherwise := "") -> String:
+	var found: Variant = from.get(field)
+	return found if found is String else otherwise
+
+
+static func is_on(from: Dictionary, field: String) -> bool:
+	var found: Variant = from.get(field)
+	return found is bool and found
+
+
+static func list(from: Dictionary, field: String) -> Array:
+	var found: Variant = from.get(field)
+	return found if found is Array else []
+
+
+static func part(from: Dictionary, field: String) -> Dictionary:
+	var found: Variant = from.get(field)
+	return found if found is Dictionary else {}
+
+
+## The room with every field that docs/PROTOCOL.md names, whatever came.
+static func room_of(from: Dictionary) -> Dictionary:
+	var seats := list(from, "seats").map(func(one: Variant) -> Dictionary: return _seat_of(one if one is Dictionary else {}))
+	var wanted := part(from, "options")
+	var phase := words(from, "phase", "lobby")
+	return {
+		"room": words(from, "room"), "phase": phase if phase in ["lobby", "playing", "over"] else "lobby", "game": number(from, "game"),
+		"host": number(from, "host", -1), "you": number(from, "you", -1), "seats": seats,
+		"options": {
+			"format": words(wanted, "format", "commander"), "seats": clampi(number(wanted, "seats", seats.size()), 2, 6), "pace_ms": number(wanted, "pace_ms", 400),
+			"clock": wanted.get("clock") if wanted.get("clock") is Dictionary else null, "locked": is_on(wanted, "locked"),
+		},
+	}
+
+
+static func _seat_of(from: Dictionary) -> Dictionary:
+	var kind := words(from, "kind")
+	if kind not in ["player", "bot"]:
+		return {"kind": "free"}
+	var deck := part(from, "deck")
+	var out := from.duplicate()
+	out.merge({"name": words(from, "name", "?"), "figure": words(from, "figure"), "deck": {"name": words(deck, "name"), "cards": number(deck, "cards")} if deck else null}, true)
+	if kind == "bot":
+		out.bot = words(from, "bot", "bot")
+	else:
+		out.merge({"connected": is_on(from, "connected"), "ready": is_on(from, "ready"), "left": is_on(from, "left"), "stand_in": from.get("stand_in") if from.get("stand_in") is String else null}, true)
+	return out
+
+
+## Whether this is an update that a game can go on with. What the engine says about the cards is not looked at.
+static func is_update(from: Dictionary) -> bool:
+	var view := part(from, "view")
+	var names := list(from, "names")
+	var count := names.size()
+	if not ["game", "revision", "seen", "seat"].all(func(field: String) -> bool: return number(from, field, -1) >= 0) \
+			or not count or not names.all(func(one: Variant) -> bool: return one is String) or from.seat >= count:
+		return false
+	if not (view.get("turn") is int and view.get("step") is String and view.get("active") is int and view.has("result")) \
+			or list(view, "players").size() != count \
+			or not ["hand", "battlefield", "exile", "stack", "combat", "looking_at"].all(func(field: String) -> bool: return view.get(field) is Array):
+		return false
+	from.can_take_back = is_on(from, "can_take_back")
+	from.merge({"decision": null})
+	if not from.get("events") is Array or not from.events.all(_is_event.bind(count)):
+		return false
+	return from.decision == null or _is_decision(from.decision)
+
+
+static func _is_event(line: Variant, players: int) -> bool:
+	if not line is Dictionary or not part(line, "event").get("type") is String or not (line.get("text") == null or line.text is String):
+		return false
+	line.merge({"text": null})
+	var who: Variant = line.event.get("player")
+	return who == null or who is int and who >= 0 and who < players
+
+
+static func _is_decision(from: Variant) -> bool:
+	return from is Dictionary and from.has("kind") and from.get("question") is String and list(from, "options").size() > 0 \
+		and from.options.all(func(one: Variant) -> bool: return one is Dictionary and one.get("index") is int and one.get("text") is String and one.has("choice"))
