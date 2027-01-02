@@ -30,16 +30,21 @@ static func keep(client: OnlineClient, more := {}) -> bool:
 	now.merge(more, true)
 	if now == before:
 		return true
+	return write_secret(file, JSON.stringify(now))
+
+
+## Writes a file that nobody else on this computer may read.
+static func write_secret(path: String, text: String) -> bool:
 	# First beside the old one, so that a crash in between does not take both.
-	var out := FileAccess.open(file + ".new", FileAccess.WRITE)
+	var out := FileAccess.open(path + ".new", FileAccess.WRITE)
 	if not out:
 		return false
 	if OS.get_name() != "Windows":
 		# On Windows the folder of a user is closed to the others already.
-		FileAccess.set_unix_permissions(file + ".new", FileAccess.UNIX_READ_OWNER | FileAccess.UNIX_WRITE_OWNER)
-	var done := out.store_string(JSON.stringify(now))
+		FileAccess.set_unix_permissions(path + ".new", FileAccess.UNIX_READ_OWNER | FileAccess.UNIX_WRITE_OWNER)
+	var done := out.store_string(text)
 	out.close()
-	return done and DirAccess.rename_absolute(file + ".new", file) == OK
+	return done and DirAccess.rename_absolute(path + ".new", path) == OK
 
 
 ## What was kept, for OnlineClient.come_back, or nothing.
@@ -55,6 +60,11 @@ static func kept() -> Dictionary:
 static func forget(client: OnlineClient) -> void:
 	if kept().get("token", "") not in ["", client.seat_to_keep().get("token")]:
 		return
+	give_up()
+
+
+## Deletes the file, whoever it is about. The server does not hear of it, so the others wait for as long as they want to.
+static func give_up() -> void:
 	for path: String in [file, file + ".new"]:
 		if FileAccess.file_exists(path):
 			DirAccess.remove_absolute(path)
