@@ -26,8 +26,12 @@ pub const MAX_NAME: usize = 24;
 pub const MAX_FIGURE: usize = 40;
 /// Letters in one chat message.
 pub const MAX_TEXT: usize = 300;
+/// Letters in the name of an emote.
+pub const MAX_EMOTE: usize = 24;
 /// Card numbers in one `cards` request.
 pub const MAX_CARDS: usize = 200;
+/// What this server understands beyond the first version of the protocol, for `welcome.can`.
+pub const CAN: [&str; 2] = ["emote", "after"];
 /// Longer messages are compressed for clients that want it.
 pub const GZIP_FROM: usize = 1024;
 
@@ -58,6 +62,11 @@ pub enum Message {
         text: String,
         /// Counts the lines of a room, so that nobody shows one twice.
         number: u64,
+    },
+    /// Somebody shows a feeling.
+    Emoted {
+        seat: usize,
+        emote: String,
     },
     Voice {
         seat: usize,
@@ -101,6 +110,9 @@ pub struct Welcome {
     pub card_set: String,
     /// Whether making a room needs the server's key.
     pub key_needed: bool,
+    /// What it understands that older servers do not, see [`CAN`].
+    #[serde(default)]
+    pub can: Vec<String>,
 }
 
 /// The room as one of its players sees it. There is nothing secret in it.

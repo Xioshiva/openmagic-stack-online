@@ -13,13 +13,15 @@ does not, and where the code for it is.
 | make a move that is not allowed | A move is an index into the engine's list of legal ones, and only counts for the newest revision | `must_be_current` |
 | take somebody's seat | Each seat has a token of 128 random bits that only its player gets. The server keeps its hash | `resume` |
 | bring another deck | Decks are checked when they come and again at the start, and cannot change during a game | `start` |
-| win by leaving or by waiting | Leaving concedes. The clock, or the host after two minutes, lets a bot decide | `go_on`, `set_stand_in` |
+| see a hand after the game | Everybody decides about their own cards. Only those of bots are for all, and only once the game is over | `look_back` |
+| win by leaving or by waiting | Leaving concedes. The clock passes for whoever takes too long. After three times, or when the host says so after two minutes, a bot decides | `go_on`, `set_stand_in` |
 
 ## Trouble
 
 | Somebody tries to | What keeps them from it | Where |
 |---|---|---|
 | send too much | 64 KB for a message, 50 requests a second, big ones count more. Messages are only read as fast as the room takes them | `connection.rs` |
+| bury the others under chat or emotes | A few at once, then one every few seconds. An emote is only a word of small letters, and clients can mute a player | `Budget` |
 | read nothing | A slow client gets fewer updates, not a longer queue. After 30 seconds without reading it is out | `flush`, `write` |
 | open many connections or rooms | Limits for all and for one address, or one IPv6 network | `limits.rs` |
 | guess codes, tokens or the key | 20 wrong tries at once from one address, then 15 in a minute | `limits.rs` |

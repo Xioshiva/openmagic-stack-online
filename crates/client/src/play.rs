@@ -11,6 +11,7 @@ const HELP: &str = "  a number   takes this option; Enter alone takes the first 
   start      begins the game, once everybody is ready (only whoever made the room)
   table      shows what is on the table
   say TEXT   tells everybody
+  emote WORD shows a feeling, such as nice, oops or thinking
   bot, back  lets a bot decide for you, and ends that
   keep       between two games of a match: plays on with the same deck
   side DECK  the same with another main deck and sideboard, by name or from a file
@@ -177,6 +178,10 @@ pub fn person(w: Words) -> Result<(), String> {
                 }
             }
             Some(Event::Said { name, text }) => println!("{name}: {text}"),
+            Some(Event::Emoted { seat, emote }) => {
+                let name = game.as_ref().and_then(|g| g.names.get(seat));
+                println!("{} shows: {emote}", name.map_or("Somebody", |n| n));
+            }
             Some(Event::Trouble(e)) => println!("{e}"),
             _ => {}
         }
@@ -209,6 +214,9 @@ pub fn person(w: Words) -> Result<(), String> {
                     continue;
                 }
                 text if text.starts_with("say ") => Request::Say { text: text[4..].into() },
+                text if text.starts_with("emote ") => Request::Emote {
+                    emote: text[6..].trim().into(),
+                },
                 number => match (number.parse(), &game) {
                     (Ok(option), Some(g)) => Request::Choose {
                         revision: g.revision,

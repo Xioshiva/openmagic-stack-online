@@ -101,6 +101,16 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sideboard: Option<Vec<(String, u32)>>,
     },
+    /// After a game: turns up the next card of my library, or of this bot's.
+    NextCard {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seat: Option<usize>,
+    },
+    /// After a game: shows my hand to everybody, or this bot's.
+    ShowHand {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seat: Option<usize>,
+    },
     Look {
         #[serde(default)]
         seen: usize,
@@ -115,6 +125,10 @@ pub enum Request {
 
     Say {
         text: String,
+    },
+    /// Shows a feeling, such as "nice".
+    Emote {
+        emote: String,
     },
     Voice {
         level: f32,
@@ -141,6 +155,8 @@ impl Request {
         match self {
             Request::Deck { .. } | Request::Bot { .. } | Request::Sideboard { .. } => 10,
             Request::Cards { .. } | Request::Record {} | Request::Signal { .. } | Request::Look { .. } => 5,
+            // Everybody gets the whole game again.
+            Request::NextCard { .. } | Request::ShowHand { .. } => 5,
             _ => 1,
         }
     }

@@ -8,6 +8,7 @@ func run(_arguments: PackedStringArray) -> void:
 	_measure_voices()
 	_move_mouths()
 	_count_chat_lines()
+	_show_feelings()
 	_go_back_in_time()
 	_keep_a_seat()
 	await _turn_on_a_microphone()
@@ -46,6 +47,15 @@ func _read_messages() -> void:
 			at[path[-1]] = wrong
 			check(not OnlineMessage.is_update(one), "an odd update: %s is %s" % [path, wrong])
 
+	var with_after := func(after: Variant) -> Array:
+		var one: Dictionary = update.call()
+		one.after = after
+		return one.after if OnlineMessage.is_update(one) else ["refused"]
+	var shown := [{"hand": [1], "next": [], "left": 5, "shown": true}, {"left": 9, "shown": false}]
+	check(with_after.call(shown) == shown, "what players show after a game")
+	for odd: Variant in [null, 3, [], [{}, {}], shown.slice(1), [shown[0], {"left": 9, "shown": true}], [shown[0], {"left": 9, "shown": false, "hand": ["x"]}]]:
+		check(with_after.call(odd) == [], "odd cards after a game count as none: %s" % [odd])
+
 	# Lists in a real message are never the same one.
 	var standing := {"best_of": 3, "game": 1, "wins": [1, 0], "results": [{"won": 0}], "result": null, "next": {"ready": [true, false], "chooser": 1,
 		"deck": {"main": [["Forest", 60], ["Bear", 0], ["Bear"], 7]}, "original": {"main": [["Forest", 60]], "sideboard": [["Bear", 2]]}, "free_cards": []}}
@@ -80,6 +90,40 @@ func _count_chat_lines() -> void:
 	tell.call([1, 2])
 	client._receive({"type": "said", "number": 3, "text": "3 again"})
 	check(said.slice(4) == ["3 again"], "and new ones are not: %s" % [said])
+	client.free()
+
+
+func _show_feelings() -> void:
+	var client := OnlineClient.new()
+	var shown := []
+	client.emoted.connect(func(seat: int, what: String) -> void: shown.append([seat, what]))
+	check(not client.can("emote"), "older servers do not say what they can")
+	client._receive({"type": "welcome", "can": ["emote", 3]})
+	check(client.can("emote") and not client.can("fly"), "newer ones do")
+	client._receive({"type": "emoted", "seat": 1, "emote": "nice"})
+	client._receive({"type": "emoted", "seat": "x", "emote": ["nice"]})
+	check(shown == [[1, "nice"], [-1, ""]], "feelings: %s" % [shown])
+
+	# Somebody muted is not heard, wherever they sit.
+	var said := []
+	client.said.connect(func(_seat: int, who: String, _text: String) -> void: said.append(who))
+	var sit := func(names: Array) -> void:
+		client._receive({"type": "room", "phase": "lobby", "you": 0, "seats": names.map(func(n: String) -> Dictionary: return {"kind": "player", "name": n})})
+	var all_talk := func() -> void:
+		shown.clear()
+		said.clear()
+		for at in client.room.seats.size():
+			client._receive({"type": "emoted", "seat": at, "emote": "nice"})
+			client._receive({"type": "said", "seat": at, "name": client.room.seats[at].name, "text": "x"})
+	sit.call(["Ann", "Ben", "Cleo"])
+	client.mute(2)
+	all_talk.call()
+	check(shown == [[0, "nice"], [1, "nice"]] and said == ["Ann", "Ben"] and client.chat.size() == 2, "without Cleo: %s, %s" % [shown, said])
+	sit.call(["Ann", "Cleo"])
+	check(client.is_muted(1) and not client.is_muted(0) and not client.is_muted(7), "who is muted")
+	client.mute(1, false)
+	all_talk.call()
+	check(said == ["Ann", "Cleo"] and shown.size() == 2, "and with Cleo again: %s, %s" % [shown, said])
 	client.free()
 
 
@@ -165,6 +209,7 @@ func _know_cards() -> void:
 	var cards := OnlineCards.new()
 	check(cards.missing({"hand": [{"card": 5, "under": [9]}], "stack": [{"card": null}], "x": {"y": [{"card": (1 << 28) + 7}]}, "z": [{"card": 0xfffffc1}, {"card": 0xfffffc4}]}) == [5, 9, 7], "which cards are missing")
 	check(cards.missing({}, [{"event": {"type": "moved", "card": 11}}, {"event": {"type": "drew", "card": 12}}, {"event": {"type": "spell_cast"}}, 4, {"event": 3}]) == [11], "and which in events")
+	check(cards.missing({}, [], [{"hand": [5, 13], "next": [14]}, {"left": 3}]) == [5, 13, 14], "and which after a game")
 	cards.learn({"5": {"name": "A"}, "7": {"name": "B", "faces": [{"name": "C"}]}, "x": {}, "9": 4})
 	check(cards.definition(5).name == "A" and cards.definition(7).name == "B" and cards.definition((1 << 28) + 7).name == "C", "definitions by number and face")
 	check(cards.definition(0xfffffc2).power == 2 and not cards.definition(0xfffffc3).has("power") and cards.is_known(0xfffffc3) and cards.definition(1234).name == "" and not cards.is_known(9), "what has no definition")

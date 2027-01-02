@@ -220,12 +220,26 @@ func _two_play_and_one_gets_lost() -> void:
 		check("Ann [b]" in log and not "Player 2" in log, "names in the log")
 		check(games[i].state.view.hand.all(func(c: Dictionary) -> bool: return players[i].cards.definition(c.card).name == c.now.name), "the cards are known")
 	check(games[0].state.view.result == games[1].state.view.result, "both know who won")
+	await _look_back(games[0], games[1])
 	var record := await players[0].record()
 	check(record.begins_with("{") and JSON.parse_string(record) is Dictionary, "the record: %s" % record.left(50))
 	check((await players[0].voice_key()).length() == 32 and await players[1].voice_key() == "", "only the host gets a voice key")
 	for i in 2:
 		await _check_story(players[i], games[i])
 	_end(players, games)
+
+
+## The next cards of somebody, which only they see until they show their hand.
+func _look_back(ann: OnlineGame, ben: OnlineGame) -> void:
+	var left: int = ann.unplayed()[0].left
+	for i in mini(left, 2):
+		await ann.turn_up()
+	check(ann.unplayed()[0].next.size() == mini(left, 2) and ann.problem == "", "Ann sees what would have come: %s, %s" % [ann.unplayed()[0], ann.problem])
+	check(not ben.unplayed()[0].has("next") and not ben.unplayed()[0].shown, "and Ben does not: %s" % ben.unplayed()[0])
+	await ann.show_hand()
+	await until(func() -> bool: return ben.unplayed()[0].shown, "Ann shows her cards", 5)
+	check(ben.unplayed()[0].next == ann.unplayed()[0].next and ben.unplayed()[0].hand.size() == ann.state.view.hand.size(), "the same cards for both: %s" % ben.unplayed()[0])
+	check((ben.unplayed()[0].hand + ben.unplayed()[0].next).all(func(n: int) -> bool: return ben.client.cards.is_known(n)), "and Ben knows them")
 
 
 func _four_with_bots() -> void:
@@ -239,6 +253,13 @@ func _four_with_bots() -> void:
 	for at in [2, 3]:
 		_fine(await players[0].ask({"type": "bot", "seat": at, "bot": players[0].welcome.bots[0], "list": lists[at % lists.size()], "name": "Bot"}), "a bot sits down")
 	var games := await _begin(players)
+	var felt := []
+	games[1].emoted.connect(func(at: int, what: String) -> void: felt.append([at, what]))
+	for what: String in ["hello", "jump", "nice", "wow", "nice"]:
+		games[0].emote(what)
+	check(not games[0].can_emote(), "only a few feelings at once")
+	await until(func() -> bool: return felt.size() == 3, "feelings", 3)
+	check(felt == [[0, "hello"], [0, "nice"], [0, "wow"]], "feelings: %s" % [felt])
 	check(games[0].setup.format == format and games[0].is_bot(3) and games[0].setup.seats[2].bot is String, "the bots are known: %s" % games[0].setup)
 	# A long game, so one gives up after a while, and the other one leaves.
 	await _play_together(games, func() -> bool: return games[0].table_turn > 4)

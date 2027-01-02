@@ -59,6 +59,10 @@ pub enum Event {
         name: String,
         text: String,
     },
+    Emoted {
+        seat: usize,
+        emote: String,
+    },
     Voice {
         seat: usize,
         level: f32,
@@ -193,6 +197,7 @@ impl Client {
             cards: 0,
             card_set: String::new(),
             key_needed: false,
+            can: vec![],
         };
         let mut client = Client {
             url,
@@ -327,6 +332,10 @@ impl Client {
             "said" => Event::Said {
                 name: text("name"),
                 text: text("text"),
+            },
+            "emoted" => Event::Emoted {
+                seat: m.number("seat").unwrap_or_default() as usize,
+                emote: text("emote"),
             },
             "voice" => Event::Voice {
                 seat: m.number("seat").unwrap_or_default() as usize,
