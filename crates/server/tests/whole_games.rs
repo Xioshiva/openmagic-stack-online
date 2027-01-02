@@ -116,6 +116,8 @@ fn a_match() -> impl FnOnce(&mut Trial) {
     move |t| {
         (t.format, t.best_of, t.decks) = ("modern".into(), 3, decks);
         t.moves = usize::MAX;
+        // A match can be short, and something has to happen in it.
+        t.losses = 40;
     }
 }
 
