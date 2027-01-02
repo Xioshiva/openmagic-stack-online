@@ -122,7 +122,7 @@ async fn wait_for_the_end() -> bool {
             return true;
         }
     }
-    // Somebody closes the window. Windows then waits five seconds, and writing into a closed window would wait for ever.
+    // Somebody closes the window. Windows then waits five seconds. `println!` would panic if that window is gone.
     #[cfg(windows)]
     if let Ok(mut close) = tokio::signal::windows::ctrl_close() {
         return tokio::select! {

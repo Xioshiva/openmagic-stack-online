@@ -105,7 +105,8 @@ Besides that, Discord asks each bot which news it wants ("intents"). This one as
 ## 5. Play
 
 1. Everybody joins the game and the voice channel. **Ask whether the bot is all right for everybody.**
-2. The host copies the **voice key** in the game: in the 3D table with "Copy the key for Discord", in the browser under "Voice", "Key for a voice program".
+2. The host copies the **voice key** in the room of the game: in the 3D table with "Copy the key for Discord", in the browser with "Key for Discord" and then "Copy". During
+   a game in the browser, that is behind "Voice".
 3. The host is in the voice channel, types `/listen`, and pastes all of it into `key`. Only the host sees the answer. The bot joins the
    channel and says in its chat that it listens.
 4. `/who` shows which seat belongs to whom. The bot compares the names at the table with the nickname, the display name and the user name in

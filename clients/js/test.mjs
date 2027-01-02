@@ -22,30 +22,26 @@ const data = await mkdtemp(join(tmpdir(), 'online-test-'))
 // The server runs as if somebody had opened it in a window of its own, and stops as if they closed that window or
 // pressed Ctrl+C in it. Its rooms are other programs in the same window.
 const onWindows = process.platform === 'win32'
+const powershell = (...args) => execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', ...args], { encoding: 'utf8' }).trim()
 let server
 const serverRuns = () => { try { return process.kill(server, 0) } catch { return false } }
-const powershell = (...args) => execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', ...args], { encoding: 'utf8' }).trim()
-process.on('exit', () => { if (server && serverRuns()) process.kill(server, 'SIGKILL') })
+process.on('exit', () => { if (serverRuns()) process.kill(server, 'SIGKILL') })
 async function startServer() {
   const args = ['--listen', `127.0.0.1:${port}`, '--data', data, '--requests', '5000']
-  if (onWindows) {
-    const start = `(Start-Process -PassThru '${program}' '${args.map(a => `"${a}"`).join(' ')}').Id`
-    server = +powershell('-Command', start)
-  } else {
-    server = spawn(program, args, { stdio: 'ignore', detached: true }).pid
-  }
+  if (onWindows) powershell('-Command', `Start-Process conhost.exe '${[program, ...args].map(a => `"${a}"`).join(' ')}'`)
+  else server = spawn(program, args, { stdio: 'ignore', detached: true }).pid
   for (let i = 0; i < 100; i++) {
     const ok = await fetch(`http://127.0.0.1:${port}/health`).then(r => r.ok, () => false)
+    if (ok && onWindows) server = +powershell('-Command', `(Get-NetTCPConnection -State Listen -LocalPort ${port}).OwningProcess`)
     if (ok) return
     await wait(100)
   }
   throw new Error('the server did not start')
 }
 async function stopServer() {
-  if (onWindows) console.log(powershell('-File', fileURLToPath(new URL('close-window.ps1', import.meta.url)), server))
+  if (onWindows) powershell('-File', fileURLToPath(new URL('close-window.ps1', import.meta.url)), server)
   else process.kill(-server, 'SIGINT')
   for (let i = 0; i < 100 && serverRuns(); i++) await wait(100)
-  if (serverRuns() && onWindows) console.log(execFileSync('tasklist', ['/FI', 'IMAGENAME eq online-server.exe'], { encoding: 'utf8' }))
   assert(!serverRuns(), 'the server did not stop')
 }
 

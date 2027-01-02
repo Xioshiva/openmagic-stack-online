@@ -40,15 +40,17 @@ linux|  1. Start the game server, and then ./start-discord-bot.sh. Leave both
      windows open.
   2. Everybody joins the voice channel on Discord and the room in the game.
      Tell your friends about the bot first, see below.
-  3. Copy the voice key in the game. You have to be the one who made the room.
+  3. Copy the key in the game. You have to be the one who made the room.
        In the 3D table: "Copy the key for Discord" in the room.
-       In the browser: "Voice", "Key for a voice program", "Copy".
+       In the browser: "Key for Discord" in the room, and then "Copy". During a
+       game it is behind "Voice" at the top.
      If your 3D table does not have that button yet: make the room in the
      browser, copy the key there, join with the 3D table, and then leave the
      room in the browser. The key stays good.
   4. In Discord, be in the voice channel yourself. Type /listen, choose the
-     command of your bot, paste into "key", and press Enter. Only you see the
-     answer. The bot joins and says in the chat of the channel that it listens.
+     command of your bot, paste all of it into "key", and press Enter. Only you
+     see the answer. The bot joins and says in the chat of the channel that it
+     listens.
   5. Type /who. It shows which player the bot has matched with which person, by
      their names. Whoever is missing types /seat and their number from that list.
   6. At the end: /stop, or close the window of the bot.
@@ -71,6 +73,7 @@ If it does not work
   No commands when you type /            Is the window of the bot open? Did you
                                          open the address from it? Close Discord
                                          and open it again
+  "What you pasted has no room in it"    Copy the key again, see 3. above
   "this key fits no voice here"          Copy a new key in the game
   "I cannot write into the chat"         Let the bot's role see the voice channel
                                          and send messages there
