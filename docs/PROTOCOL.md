@@ -135,7 +135,7 @@ At any time in a room:
 |---|---|---|
 | `format` | Id of a format from `welcome.formats` | `commander` |
 | `seats` | 2 to 6, as far as the format allows it | 4 |
-| `best_of` | 1 for single games, or 3, 5 or 7 for a match, see [Matches](#matches). A match is for two, so `seats` becomes 2 with it. It goes back to 1 if you ask for more seats without naming `best_of`, and in formats without sideboards, such as Commander | 1 |
+| `best_of` | 1 for single games, or 3 for best of three, see [Matches](#matches). A match is for two, so `seats` becomes 2 with it. It goes back to 1 if you ask for more seats without naming `best_of`, and in formats without sideboards, such as Commander | 1 |
 | `pace_ms` | How long a bot waits after something visible happened, 0 to 3000 | 400 |
 | `clock` | `null` for no time limit. Otherwise a player has `free_s` seconds (5 to 3600) whenever the game comes to them, and after that `reserve_s` (0 to 36000) for the whole game, anew in each game of a match. When both are used up, a bot decides that question. After the third time in a row the bot stays, until the player asks for the seat back with `stand_in` | `null` |
 | `locked` | Nobody new can join | `false` |
@@ -162,7 +162,7 @@ Two things to be ready for:
 
 ## Matches
 
-With the option `best_of`, two players play until one of them has won more than half of so many games. The messages are those of the
+With the option `best_of` 3, two players play until one of them has won two games. The messages are those of the
 engine, see "Matches" in its [SESSION.md](https://github.com/Xioshiva/openmagic-stack/blob/main/docs/SESSION.md). In short:
 
 - Every update has `match`: `{"best_of": 3, "game": 2, "wins": [1, 0], "results": [{"won": 0}], "result": null, "next": null}`. **The match is
@@ -175,7 +175,7 @@ engine, see "Matches" in its [SESSION.md](https://github.com/Xioshiva/openmagic-
   Once both are, the next game begins.
 - `revision` and `seen` go on counting over the whole match, but `events` are only those of the current game. So when `match.game` changes, begin a new
   log. `seen` minus the number of `events` is then how many events the games before had, and nothing is missing. The same goes for somebody
-  who comes back without having seen anything.
+  who comes back without having seen anything. Who was away while a bot decided for them gets nothing more about a game that ended meanwhile.
 
 The server does this for those who do not:
 

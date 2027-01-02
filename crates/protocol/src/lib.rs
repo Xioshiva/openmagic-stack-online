@@ -18,8 +18,8 @@ pub const PROTOCOL: u32 = 1;
 /// Bytes in one message to the server.
 pub const MAX_MESSAGE: usize = 64 * 1024;
 pub const MAX_SEATS: usize = 6;
-/// The longest match is best of so many games.
-pub const MAX_GAMES: u32 = 7;
+/// A room plays single games or matches of best of three.
+pub const LENGTHS: [u32; 2] = [1, 3];
 /// Letters in a name.
 pub const MAX_NAME: usize = 24;
 /// Letters that say which character stands for a player.

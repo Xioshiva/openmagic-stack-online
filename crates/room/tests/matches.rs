@@ -96,10 +96,6 @@ fn a_match_of_two_people() {
     whole_match(of_two(1, best_of(3)), 3);
 }
 #[test]
-fn a_long_match() {
-    whole_match(of_two(2, best_of(7)), 7);
-}
-#[test]
 fn a_match_against_a_bot() {
     whole_match(against_a_bot(3, best_of(3)), 3);
 }
@@ -129,7 +125,7 @@ fn the_host_chooses_the_length() {
     assert_eq!(set(&mut t, json!({"format": "open", "best_of": 3})), Ok((false, 2, 3)));
     assert_eq!(set(&mut t, json!({"pace_ms": 1})), Ok((false, 2, 3)));
     assert_eq!(set(&mut t, json!({"seats": 4})), Ok((false, 4, 1)));
-    for wrong in [0, 2, 9] {
+    for wrong in [0, 2, 5] {
         assert_eq!(set(&mut t, json!({"best_of": wrong})), Err(ErrorCode::BadRequest));
     }
     t.join(2, "Ben").unwrap();
@@ -142,7 +138,7 @@ fn the_host_chooses_the_length() {
     );
     t.ask(3, Request::Leave {}).unwrap();
     t.deck(2, DECK);
-    assert_eq!(set(&mut t, json!({"best_of": 5})), Ok((false, 2, 5)));
+    assert_eq!(set(&mut t, json!({"best_of": 3})), Ok((false, 2, 3)));
     assert!(
         matches!(t[2].me(), SeatView::Player { ready: false, .. }),
         "they agreed to something else"
@@ -215,7 +211,7 @@ fn decks_change_between_two_games() {
 
 #[test]
 fn giving_up_the_match() {
-    let mut t = of_two(7, best_of(5));
+    let mut t = of_two(7, best_of(3));
     t.ask(2, Request::ConcedeMatch {}).unwrap();
     assert_eq!(t.phase(), Phase::Over);
     assert_eq!(standing(&t, 1)["result"], json!({"won": 0}));
@@ -368,7 +364,7 @@ fn an_empty_room_does_not_go_on() {
 /// slow have heard of the end of the last one.
 #[test]
 fn everybody_sees_the_end_of_a_game() {
-    let mut t = of_two(16, best_of(7));
+    let mut t = of_two(16, best_of(3));
     let stand_in = |seat| Request::StandIn {
         seat,
         bot: Some("rules".into()),
@@ -386,7 +382,9 @@ fn everybody_sees_the_end_of_a_game() {
         t.pump();
     }
     assert_eq!(t.phase(), Phase::Over);
-    assert!(standing(&t, 2)["results"].as_array().unwrap().len() >= 4);
+    t.room.handle(t.now, Input::Sent { conn: 2 });
+    t.pump();
+    assert!(standing(&t, 2)["results"].as_array().unwrap().len() >= 2);
 }
 
 /// "Until turn 9" was about the game before.

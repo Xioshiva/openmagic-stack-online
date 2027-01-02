@@ -86,6 +86,9 @@ impl Dice {
 struct Memory {
     /// What happened in each game.
     logs: Vec<Vec<Line>>,
+    /// Games that ended while they were away, and how many events of them they never got.
+    cut: Vec<usize>,
+    missing: usize,
     pictures: Vec<(usize, PlayerView)>,
 }
 
@@ -246,11 +249,13 @@ fn compare(db: &Arc<CardDb>, formats: &[DeckRules], record: &Record, people: &[&
     }
     read(&game, &mut logs);
     for (seat, (m, logs)) in people.iter().zip(logs).enumerate() {
-        let got = m
-            .logs
-            .iter()
-            .map(|log| log.iter().map(|l| l.text.clone()).collect::<Vec<_>>());
-        if !got.eq(logs) {
+        let mut missing = 0;
+        let same = m.logs.iter().zip(&logs).enumerate().all(|(game, (got, all))| {
+            missing += all.len().saturating_sub(got.len());
+            let as_far_as_it_goes = got.iter().map(|l| &l.text).eq(all.iter().take(got.len()));
+            as_far_as_it_goes && (got.len() == all.len() || m.cut.contains(&game))
+        });
+        if !same || m.logs.len() != logs.len() || missing != m.missing {
             return Err(format!("the log of player {} is not complete", seat + 1));
         }
     }
@@ -336,10 +341,16 @@ impl Player {
         self.report.updates += 1;
         self.revision = u.revision;
         let number = u.of_match.as_ref().map_or(1, |m| m.game);
+        let last = self.memory.logs.len();
         self.memory.logs.resize_with(number, Vec::new);
         self.memory.logs[number - 1].extend(u.events.iter().cloned());
-        let came: usize = self.memory.logs.iter().map(Vec::len).sum();
-        if came != u.seen {
+        let came = self.memory.logs.iter().map(Vec::len).sum::<usize>() + self.memory.missing;
+        // While we were away, a bot can have ended the last game for us and begun the next one.
+        let by_bot = last > 0 && number > last && self.moves > self.trial.moves;
+        if came < u.seen && by_bot {
+            self.memory.missing += u.seen - came;
+            self.memory.cut.extend(last - 1..number - 1);
+        } else if came != u.seen {
             return Err(format!("{came} events came, and the server says {}", u.seen));
         }
         let over = u.is_over();
@@ -494,7 +505,7 @@ impl Player {
                     seat: 99,
                     bot: Some("random".into()),
                 },
-                &[NoSeat],
+                &[NoSeat, GameOver],
             ),
             6 => return self.rubbish(),
             7 => return self.stranger(),

@@ -19,7 +19,7 @@ online-cli trial [OPTIONS]   try a server out with many whole games
   --format FORMAT     of a new room: commander, standard, modern, pauper, brawl, open and
                       others, see docs/FORMATS.md of the engine (commander)
   --seats NUMBER      of a new room (2)
-  --best-of NUMBER    games in a match, for two players and decks without a commander (1)
+  --best-of NUMBER    3 for best of three, for two players and decks without a commander (1)
   --bots NUMBER       computer players in a new room, or in each game of a trial (0)
   --brain BOT         for `bot`: rules or random (rules)
 

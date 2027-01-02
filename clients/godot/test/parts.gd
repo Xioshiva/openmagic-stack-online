@@ -163,11 +163,11 @@ func _keep_a_seat() -> void:
 
 func _know_cards() -> void:
 	var cards := OnlineCards.new()
-	check(cards.missing({"hand": [{"card": 5, "under": [9]}], "stack": [{"card": null}], "x": {"y": [{"card": (1 << 28) + 7}]}, "z": [{"card": 0xffffff3}]}) == [5, 9, 7], "which cards are missing")
+	check(cards.missing({"hand": [{"card": 5, "under": [9]}], "stack": [{"card": null}], "x": {"y": [{"card": (1 << 28) + 7}]}, "z": [{"card": 0xfffffc1}, {"card": 0xfffffc4}]}) == [5, 9, 7], "which cards are missing")
 	check(cards.missing({}, [{"event": {"type": "moved", "card": 11}}, {"event": {"type": "drew", "card": 12}}, {"event": {"type": "spell_cast"}}, 4, {"event": 3}]) == [11], "and which in events")
 	cards.learn({"5": {"name": "A"}, "7": {"name": "B", "faces": [{"name": "C"}]}, "x": {}, "9": 4})
 	check(cards.definition(5).name == "A" and cards.definition(7).name == "B" and cards.definition((1 << 28) + 7).name == "C", "definitions by number and face")
-	check(cards.definition(0xffffff3).power == 2 and cards.definition(1234).name == "" and not cards.is_known(9), "what has no definition")
+	check(cards.definition(0xfffffc2).power == 2 and not cards.definition(0xfffffc3).has("power") and cards.is_known(0xfffffc3) and cards.definition(1234).name == "" and not cards.is_known(9), "what has no definition")
 	# Most cards of a view come again in the next one, and are not looked through again. Others are.
 	var same := {"id": 1, "card": 5, "now": {"name": "A"}}
 	var other := {"id": 2, "card": 20, "now": {"name": "D"}}

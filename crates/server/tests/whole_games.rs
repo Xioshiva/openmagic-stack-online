@@ -107,28 +107,28 @@ fn six_people() {
 }
 
 /// With the decks that the engine has for this format, which have sideboards.
-fn a_match(best_of: u32) -> impl FnOnce(&mut Trial) {
+fn a_match() -> impl FnOnce(&mut Trial) {
     let db = rules_cards::full_db();
     let formats = rules_formats::formats(rules_cards::MAGIC_FORMATS, rules_cards::MAGIC_POOLS).unwrap();
     let modern = formats.iter().find(|f| f.id == "modern").unwrap();
     let decks = modern.ready_decks(rules_cards::MAGIC_DECKS, &db);
     let decks: Vec<String> = decks.into_iter().map(|(_, list)| list.to_string()).collect();
     move |t| {
-        (t.format, t.best_of, t.decks) = ("modern".into(), best_of, decks);
+        (t.format, t.best_of, t.decks) = ("modern".into(), 3, decks);
         t.moves = usize::MAX;
     }
 }
 
 #[test]
 fn a_match_of_two_people() {
-    let report = trial_of(&start(|_| {}), 2, 0, 5, a_match(3));
+    let report = trial_of(&start(|_| {}), 2, 0, 5, a_match());
     assert!(report.games >= 2 && report.changes > 0, "{report:?}");
 }
 
 #[test]
 fn a_match_against_a_bot() {
-    let report = trial_of(&start(|_| {}), 1, 1, 6, a_match(5));
-    assert!(report.games >= 3, "{report:?}");
+    let report = trial_of(&start(|_| {}), 1, 1, 6, a_match());
+    assert!(report.games >= 2, "{report:?}");
 }
 
 const SMALL: &str = "Deck\n24 Mountain\n16 Cindermaw Berserker\n20 Rushing Raider";

@@ -175,8 +175,8 @@ impl Numbered {
 pub struct Options {
     pub format: String,
     pub seats: usize,
-    /// 1 for single games. Otherwise two players play until one of them has won more
-    /// than half of so many, with sideboarding in between.
+    /// 1 for single games. With 3, two players play until one of them has won two, with
+    /// sideboarding in between.
     pub best_of: u32,
     pub pace_ms: u64,
     pub clock: Option<Clock>,
@@ -202,8 +202,8 @@ impl Options {
         if !(2..=MAX_SEATS).contains(&self.seats) {
             return Some(format!("a room has 2 to {MAX_SEATS} seats"));
         }
-        if self.best_of > MAX_GAMES || self.best_of.is_multiple_of(2) {
-            return Some(format!("best_of is an odd number from 1 to {MAX_GAMES}"));
+        if !LENGTHS.contains(&self.best_of) {
+            return Some("best_of is 1 or 3".into());
         }
         if self.pace_ms > 3000 {
             return Some("pace_ms is 0 to 3000".into());
@@ -369,16 +369,16 @@ mod tests {
     }
 
     #[test]
-    fn matches_are_odd_and_for_two() {
+    fn matches_are_best_of_three_and_for_two() {
         let of = |best_of, seats| Options {
             best_of,
             seats,
             ..Options::default()
         };
-        for good in [1, 3, 5, MAX_GAMES] {
+        for good in LENGTHS {
             assert_eq!(of(good, 2).problem(), None);
         }
-        for bad in [0, 2, 4, MAX_GAMES + 2, u32::MAX] {
+        for bad in [0, 2, 5, u32::MAX] {
             assert!(of(bad, 2).problem().is_some(), "{bad}");
         }
         let change = |v: Value| serde_json::from_value::<Changes>(v).unwrap().onto(&of(3, 2)).best_of;
