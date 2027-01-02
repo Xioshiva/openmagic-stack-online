@@ -2,7 +2,7 @@
 
 use online_discord::ears::Ears;
 use online_discord::matching::Person;
-use online_discord::server::Place;
+use online_discord::server::{read_key, Place};
 use online_discord::sound::Sounds;
 use serenity::all::{
     async_trait, ChannelId, CommandInteraction, CommandOptionType, Context, CreateAllowedMentions, CreateCommand,
@@ -93,7 +93,7 @@ pub fn voice() -> Arc<Songbird> {
 }
 
 fn commands() -> Vec<CreateCommand> {
-    let text = |name, about| CreateCommandOption::new(CommandOptionType::String, name, about).required(true);
+    let text = |name, about| CreateCommandOption::new(CommandOptionType::String, name, about);
     let number = CreateCommandOption::new(
         CommandOptionType::Integer,
         "number",
@@ -102,8 +102,8 @@ fn commands() -> Vec<CreateCommand> {
     vec![
         CreateCommand::new("listen")
             .description("Listen in your voice channel, so that the characters at the table move their mouths")
-            .add_option(text("room", "The code of the room, for example KXP7QD"))
-            .add_option(text("key", "The voice key that the game shows to the host")),
+            .add_option(text("key", "Paste what the game copies for the host").required(true))
+            .add_option(text("room", "The code of the room, only if you have the key alone")),
         CreateCommand::new("seat")
             .description("Say which seat at the table is yours, if the bot does not find out by your name")
             .add_option(number.min_int_value(0).required(true)),
@@ -119,7 +119,7 @@ impl EventHandler for Bot {
         println!("Signed in to Discord as {name}, in {servers} Discord server(s). Stop with Ctrl+C.");
         let (id, permissions) = (ready.application.id, PERMISSIONS.bits());
         println!("To invite the bot, open this address in a browser:");
-        println!("https://discord.com/oauth2/authorize?client_id={id}&scope=bot+applications.commands&permissions={permissions}");
+        println!("https://discord.com/oauth2/authorize?client_id={id}&scope=bot+applications.commands&permissions={permissions}&integration_type=0");
     }
 
     /// Comes for every Discord server that the bot is in, at the start and after an invitation.
@@ -182,6 +182,7 @@ impl Bot {
         let starter = command.user.id;
         let channel =
             channel_of(context, guild, starter).ok_or("Join a voice channel first, and then call me again.")?;
+        let place = self.place(command)?;
         // Nobody else comes in between until this is done.
         let mut tables = self.tables.lock().await;
         if let Some(old) = tables.get(&guild) {
@@ -193,7 +194,7 @@ impl Bot {
                 .await;
         }
         self.be_outside(context, guild).await;
-        let (ears, over) = Ears::attach(self.place(command)).await?;
+        let (ears, over) = Ears::attach(place).await?;
         let ears = Arc::new(ears);
         ears.with(|l| l.set_people(people_in(context, guild, channel)));
 
@@ -221,7 +222,7 @@ impl Bot {
         Ok("I am listening. `/who` shows whom I have matched with a seat, and `/stop` ends it.".into())
     }
 
-    fn place(&self, command: &CommandInteraction) -> Place {
+    fn place(&self, command: &CommandInteraction) -> Result<Place, String> {
         let (url, mut room, mut key) = (self.server.to_string(), String::new(), String::new());
         for option in command.data.options() {
             match (option.name, option.value) {
@@ -230,7 +231,13 @@ impl Bot {
                 _ => {}
             }
         }
-        Place { url, room, key }
+        if let Some(both) = read_key(&key) {
+            (room, key) = both;
+        }
+        match room.is_empty() {
+            true => Err("Which room? Copy the voice key with the button in the game: then the room is in it.".into()),
+            false => Ok(Place { url, room, key }),
+        }
     }
 
     async fn join(&self, guild: GuildId, channel: ChannelId, hearing: Hearing) -> songbird::error::JoinResult<()> {

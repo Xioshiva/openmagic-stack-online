@@ -22,6 +22,21 @@ pub struct Place {
     pub key: String,
 }
 
+/// The length of a room's code.
+const CODE: usize = 6;
+
+/// The code of the room and the key, out of what a game copies for the host: "Room: KXP7QD Key: 3f9a...", sometimes with
+/// more before it. Discord can make one line of several, so spaces may be missing. Nothing for a key alone.
+pub fn read_key(copied: &str) -> Option<(String, String)> {
+    // Only these letters change, so the places stay the same.
+    let small = copied.to_ascii_lowercase();
+    let room = copied[small.rfind("room:")? + 5..].trim_start();
+    let key = copied[small.rfind("key:")? + 4..].trim();
+    let code: String = room.chars().take(CODE).collect();
+    let fits = code.len() == CODE && code.chars().all(|c| c.is_ascii_alphanumeric()) && !key.is_empty();
+    fits.then(|| (code, key.into()))
+}
+
 /// Somebody in `seat` speaks this loud now, from 0 to 1.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Voice {
@@ -272,6 +287,31 @@ mod tests {
         assert_eq!(address("localhost:7777"), "ws://localhost:7777/play");
         assert_eq!(address("https://example.org/"), "wss://example.org/play");
         assert_eq!(address("ws://10.0.0.1:7777/play"), "ws://10.0.0.1:7777/play");
+    }
+
+    #[test]
+    fn one_text_has_the_room_and_the_key() {
+        let both = Some(("KXP7QD".to_string(), "3f9a".to_string()));
+        for copied in [
+            "Room: KXP7QD Key: 3f9a",
+            "Server: ws://127.0.0.1:7777/play\nRoom: KXP7QD\nKey: 3f9a\n",
+            "Server: ws://127.0.0.1:7777/playRoom: KXP7QDKey: 3f9a",
+            "  room:KXP7QD   KEY:3f9a ",
+        ] {
+            assert_eq!(read_key(copied), both, "{copied}");
+        }
+        for other in [
+            "3f9a",
+            "",
+            "Room: KXP7QD",
+            "Key: 3f9a",
+            "Room: KXP7QD Key: ",
+            "Room: K Key: 3f9a",
+            "Room: ÄÖÜ€ßé Key: x",
+            "Key: Room:",
+        ] {
+            assert_eq!(read_key(other), None, "{other}");
+        }
     }
 
     #[test]

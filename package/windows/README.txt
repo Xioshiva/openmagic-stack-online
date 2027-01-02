@@ -1,0 +1,64 @@
+OpenMagic Stack: play with others
+=================================
+
+What this is
+  online-server.exe   the game server
+  web\                the game as a web page; the server hands it out
+  online-discord.exe  a bot for Discord, so that one sees who is talking.
+                      DISCORD.txt says how. You can play without it
+
+Try it alone
+  1. Double-click "Start server.cmd". A black window opens and stays open;
+     that is the server. Your browser opens http://localhost:7777.
+  2. Click "Play with others", type a name, click "Make a room".
+  3. Click "Add a bot", choose a deck, click "I am ready", then "Start the game".
+  To see two players, open the same address in a second browser window and
+  join with the code of the room.
+
+Try it with somebody in your home network
+  1. Double-click "Start server for my home network.cmd" instead.
+     It shows the address of this computer, such as 192.168.1.20.
+  2. The others open http://192.168.1.20:7777 in their browser (your number)
+     and join with the code of the room. They install nothing.
+  3. Windows may ask once whether the program may be reached from the
+     network. Say yes for private networks.
+
+Over the internet
+  Not set up here on purpose. docs/RUNNING.md in the repository below says
+  how, through a tunnel and without opening your network to everybody. That
+  way was tried on Windows, and it works. If an older folder of yours has
+  "Start server for the internet.cmd", copy it into this one, together with
+  cloudflared and room-key.txt.
+
+Formats and decks
+  - The host chooses the format of the room: Commander, Standard, Pioneer,
+    Modern, Legacy, Vintage, Pauper, Brawl, Standard Brawl, Oathbreaker, and
+    four without lists of banned cards. Each has ready-made decks.
+  - For a deck of your own, choose "My own list" in the room and paste it, as
+    Moxfield, Archidekt, MTGTop8, Arena and others write it.
+
+What you should know
+  - It plays with all 32,620 cards that are or were allowed in Vintage.
+  - The programs were built on Linux for Windows. If one does not start, tell
+    us what the black window says.
+  - Windows may warn about an unknown publisher, because the programs are not
+    signed. "More info", then "Run anyway".
+  - The server keeps running games in the folder online-data next to it, so
+    that a game survives a restart. Delete the folder to forget them.
+    Games of an older version of this program may not go on with this one.
+  - Card pictures are loaded by the browser from Scryfall. Without internet
+    the cards show as text.
+  - Without the bot, each player can click "Voice" in a game. The browser then
+    measures their own microphone and sends only how loud they are, never
+    sound. It is off until they switch it on.
+  - token.txt and room-key.txt are secrets. Do not pass this folder on once
+    they are in it.
+
+Source and license
+  GNU General Public License 3 or later, see LICENSE.txt. The libraries inside
+  have their own licences, see LICENCES.txt.
+  Server and bot: https://github.com/Xioshiva/openmagic-stack-online
+                  commit SERVER_COMMIT
+  Page:           https://github.com/Xioshiva/openmagic-stack-web
+                  commit PAGE_COMMIT
+  Unofficial fan project, not affiliated with Wizards of the Coast.
