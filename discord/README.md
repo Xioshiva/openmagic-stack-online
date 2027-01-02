@@ -41,8 +41,9 @@ Put the token into a text file, for example `token.txt`, with nothing else in it
 
 ## 2. Get the program
 
-Whoever hosts on Windows with our zip already has it: `online-discord.exe`, and `Start Discord bot.cmd` that starts it with your `token.txt`. Its
-`DISCORD.txt` is a short version of this page. [package/windows.py](../package/windows.py) makes that zip.
+Whoever hosts with our package already has it, and a file that starts it with your `token.txt`: `Start Discord bot.cmd` on Windows,
+`start-discord-bot.sh` on Linux. The package's `DISCORD.txt` is a short version of this page. [package/package.py](../package/package.py) makes the
+package.
 
 To build it yourself, you need three things:
 
