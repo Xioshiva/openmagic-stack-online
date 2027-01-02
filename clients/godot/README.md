@@ -14,6 +14,8 @@ does not work, because Godot does not look into folders with a `project.godot` o
 | `online_game.gd` | `OnlineGame`, a `TableGame` that the server plays |
 | `online_cards.gd` | The server's definitions of its cards, in place of `CardBook` |
 | `online_seat.gd` | Keeps the way back to the seat in a file while a game goes on |
+| `home_server.gd` | `HomeServer`, a node: starts the server of this repository on the computer of whoever hosts, and ends it with the program |
+| `discord_note.gd` | Shows the host's [Discord bot](../../discord/README.md) the room, so that nobody has to copy a key |
 | `online_message.gd` | Reads messages. Whole numbers are whole again, and missing fields get a value. A class `MessageReader`, if the program has one as the 3D table does, reads long ones faster |
 | `microphone.gd`, `voice_meter.gd` | How loud the player speaks |
 | `mouth.gd`, `voices.gd` | What a mouth does with that, and one for every seat |
@@ -63,6 +65,30 @@ if kept:
 
 `OnlineSeat.keep(client, game.to_keep())` adds what the server does not know and the game should have again: the times of the
 journal, the cards that it saw and no event names, and the answers to triggers. `kept` has it beside the seat.
+
+### Hosting
+
+`HomeServer` looks for `online-server` (`.exe` on Windows) in a folder `server` beside the program, and for its web page in `server/web`.
+It starts only when somebody hosts:
+
+```gdscript
+var home := HomeServer.new()
+add_child(home)
+home.follow(client)                                 # once, after OnlineSeat.follow
+var there := await home.start()                     # {address}, or an error. It may also be a server that runs already
+if there.type != "error":
+	await client.open(there.address)
+```
+
+- It listens to the whole home network at port 7777, or at another one if something else has that. Its rooms are in `user://online-rooms`.
+- It ends with the program, also after a crash, because it then loses the pipe to it (`--stop-with-stdin`). It also ends when the player gives up
+  the seat and nobody else is there.
+- While `guests` has names, `auto_accept_quit` is off, so that the program can ask before it closes a game of others. It has to call `quit`
+  itself then.
+- A seat in such a game is kept with `home`. Before `come_back`, call `await home.start(port, true)`.
+
+`DiscordNote.show_room(client)` writes the room and a new key into the file that the host's Discord bot looks for. `DiscordNote.follow(client)`, called once,
+takes it away with the seat, and `DiscordNote.tidy()` does when the program begins or ends and it is worth nothing any more.
 
 When `updated` comes for the first time in a game:
 
@@ -149,9 +175,9 @@ The table of openmagic-stack-3d-table has all of this. Its folder `online/` is a
 | `_put_away` | | The microphone goes off, so it is off at the beginning of every game |
 | `play` | | The new `_add_others`: `Voices`, the `OnlineBar`, and the microphone if the player chose in the options that it is on in every game |
 
-**view/start_screen.gd and .tscn**: a button "With others" beside "Saved" (the row was full, so that is shorter now). It opens the new
-`view/online_panel.gd` at the side: address, key, code, making a room, the seats, bots, ready, begin and chat. Name, character, deck and
-format come from what was chosen at the left. The server checks the deck, so the own engine need not know its cards.
+**view/start_screen.gd and .tscn**: a choice between "Alone, with bots" and "With friends". The new `view/ways_in.gd` hosts a game or joins one
+with an invitation, and `view/online_room.gd` is the room: the invitation, who is there, bots, ready, begin and chat. Name, character, deck
+and format come from the same parts of the screen as for a game alone. The server checks the deck, so the own engine need not know its cards.
 
 **looks/table_character.gd**: what a character needs is one line, `var spoken := Vector3.ZERO`. The simple characters have no mouth and nod a
 little. **looks/skeleton_character.gd**: one line in `_animate_mouth` for bones, one in `_animate_face` for blend shapes:

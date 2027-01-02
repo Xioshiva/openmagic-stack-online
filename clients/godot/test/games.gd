@@ -20,7 +20,7 @@ func run(arguments: PackedStringArray) -> void:
 	_port = 7800 + OS.get_process_id() % 90
 	if not check(FileAccess.file_exists(_server), "the first argument has to be the server"):
 		return
-	for one: Callable in [_two_play_and_one_gets_lost, _four_with_bots, _wrong_ones, _settings_and_skipping, _turns_end_when_the_player_says_so, _fights_on_the_table, _triggers_that_ask_again, _a_hand_that_was_sent_back, _a_match, _the_server_restarts]:
+	for one: Callable in [_two_play_and_one_gets_lost, _four_with_bots, _wrong_ones, _settings_and_skipping, _turns_end_when_the_player_says_so, _fights_on_the_table, _triggers_that_ask_again, _a_hand_that_was_sent_back, _a_match, _the_server_restarts, _the_table_starts_the_server]:
 		if _only and not one.get_method().trim_prefix("_") in _only:
 			continue
 		var since := Time.get_ticks_msec()
@@ -666,3 +666,74 @@ func _the_server_restarts() -> void:
 	for file in DirAccess.get_files_at(folder):
 		DirAccess.remove_absolute(folder.path_join(file))
 	DirAccess.remove_absolute(folder)
+
+
+## As the 3D table does it when its player hosts a game.
+func _the_table_starts_the_server() -> void:
+	var folder := "user://test-home-%d" % OS.get_process_id()
+	var usual := [HomeServer.folders, HomeServer.rooms, HomeServer.ports, OnlineSeat.file, DiscordNote.file]
+	HomeServer.folders = ["/nowhere"]
+	HomeServer.rooms = folder.path_join("rooms")
+	OnlineSeat.file = folder.path_join("seat.json")
+	DiscordNote.file = folder.path_join("bot").path_join("room.txt")
+	DirAccess.make_dir_recursive_absolute(folder)
+	_port += 2
+	HomeServer.ports = [_port - 1, _port]
+	var home := HomeServer.new()
+	home.listens = "127.0.0.1"
+	add_child(home)
+	check((await home.start()).type == "error" and not home.is_running(), "without the program there is none")
+	HomeServer.folders = [_server.get_base_dir()]
+	# Something else has the first port.
+	var other := TCPServer.new()
+	other.listen(_port - 1, "127.0.0.1")
+	var answer := await home.start()
+	other.stop()
+	if not check(answer.get("address") == "127.0.0.1:%d" % _port and home.is_running(), "it takes the next port: %s" % answer):
+		return
+	var ann := _client()
+	OnlineSeat.follow(ann)
+	DiscordNote.follow(ann)
+	home.follow(ann)
+	await ann.open(answer.address)
+	await ann.create("Ann", {"format": "open", "seats": 2, "pace_ms": 0})
+	await until(func() -> bool: return not ann.room.is_empty(), "the room")
+	check(home.has(ann) and home.guests.is_empty() and get_tree().auto_accept_quit, "nobody else is there")
+	var ben := await _connected()
+	await ben.join(ann.room.room, "Ben")
+	await until(func() -> bool: return home.guests == ["Ben"], "a guest")
+	check(not get_tree().auto_accept_quit, "the window does not close without a question now")
+	check(await DiscordNote.show_room(ann) and DiscordNote.key_for(ann) != "", "the bot of the host gets a key")
+	check(FileAccess.get_file_as_string(DiscordNote.file) == "Server: ws://%s/play\nRoom: %s\nKey: %s\n" % [answer.address, ann.room.room, DiscordNote.key_for(ann)], "with the room")
+	for one: OnlineClient in [ann, ben]:
+		await one.ask({"type": "deck", "list": Decks.STARTER.values()[1]})
+		await one.ask({"type": "ready", "ready": true})
+	_fine(await ann.ask({"type": "start"}), "the game begins")
+	await until(func() -> bool: return OnlineSeat.kept().get("home") == true, "the way back says where the server is")
+	# The table is closed, and opened again.
+	ann.close()
+	home.stop()
+	check(await home.ended() and home.guests.is_empty() and get_tree().auto_accept_quit, "the server ends")
+	check(not FileAccess.file_exists(DiscordNote.file), "and its key with it")
+	answer = await home.start(_port, true)
+	_fine(answer, "it starts again")
+	_fine(await ann.come_back(OnlineSeat.kept()), "the game is there again")
+	await until(func() -> bool: return ben.status == OnlineClient.Status.SEATED and home.guests == ["Ben"], "Ben comes back alone")
+	await ben.leave()
+	await until(func() -> bool: return home.guests.is_empty(), "Ben leaves")
+	await ann.leave()
+	check(not home.is_running() and await home.ended(), "without anybody, no server runs")
+	for one: OnlineClient in [ann, ben]:
+		one.queue_free()
+	home.queue_free()
+	for inner: String in [folder.path_join("rooms"), folder]:
+		for file in DirAccess.get_files_at(inner):
+			DirAccess.remove_absolute(inner.path_join(file))
+		for empty in DirAccess.get_directories_at(inner):
+			DirAccess.remove_absolute(inner.path_join(empty))
+	DirAccess.remove_absolute(folder)
+	HomeServer.folders = usual[0]
+	HomeServer.rooms = usual[1]
+	HomeServer.ports = usual[2]
+	OnlineSeat.file = usual[3]
+	DiscordNote.file = usual[4]

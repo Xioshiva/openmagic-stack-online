@@ -167,11 +167,11 @@ func _keep_a_seat() -> void:
 	OnlineSeat.follow(client)
 	check(not OnlineSeat.keep(client) and OnlineSeat.kept() == {}, "without a seat there is nothing to keep")
 	client._receive({"type": "seated", "room": "A", "seat": 1, "token": "secret"})
-	var seats := [{"kind": "player"}, {"kind": "player"}]
+	var seats := [{"kind": "player", "name": "Ann"}, {"kind": "player", "name": "Ben"}, {"kind": "bot", "name": "Fox"}, {"kind": "free"}]
 	client._receive({"type": "room", "phase": "lobby", "you": 1, "seats": seats})
 	check(not FileAccess.file_exists(OnlineSeat.file), "nothing is written before a game")
 	client._receive({"type": "room", "phase": "playing", "you": 1, "seats": seats})
-	check(OnlineSeat.kept() == {"address": "ws://example.org:7777/play", "room": "A", "seat": 1, "token": "secret"}, "the seat is kept during a game")
+	check(OnlineSeat.kept() == {"address": "ws://example.org:7777/play", "room": "A", "seat": 1, "token": "secret", "with": ["Ann"]}, "the seat is kept during a game, and who else is there")
 	if OS.get_name() != "Windows":
 		check(FileAccess.get_unix_permissions(OnlineSeat.file) == FileAccess.UNIX_READ_OWNER | FileAccess.UNIX_WRITE_OWNER, "nobody else may read it")
 	OnlineSeat.keep(client, {"answers": {"a": 1}})

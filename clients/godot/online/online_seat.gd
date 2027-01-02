@@ -13,10 +13,20 @@ static var file := "user://online_seat.json"
 static func follow(client: OnlineClient) -> void:
 	client.room_changed.connect(func(room: Dictionary) -> void:
 		if room.phase == "playing":
-			keep(client)
+			keep(client, {"with": others(client)})
 		elif room.phase == "over":
 			forget(client))
 	client.seat_lost.connect(func() -> void: forget(client))
+
+
+## The names of the other people in the room, or only of those whose programs are connected.
+static func others(client: OnlineClient, connected := false) -> Array[String]:
+	var out: Array[String] = []
+	for at: int in client.room.seats.size():
+		var one: Dictionary = client.room.seats[at]
+		if at != client.seat and one.kind == "player" and (one.get("connected", false) or not connected):
+			out.append(one.name)
+	return out
 
 
 ## Writes down the seat of this client. What `more` holds is kept as well, until it is another seat.
@@ -30,16 +40,21 @@ static func keep(client: OnlineClient, more := {}) -> bool:
 	now.merge(more, true)
 	if now == before:
 		return true
+	return write_secret(file, JSON.stringify(now))
+
+
+## Writes a file that nobody else on this computer may read.
+static func write_secret(path: String, text: String) -> bool:
 	# First beside the old one, so that a crash in between does not take both.
-	var out := FileAccess.open(file + ".new", FileAccess.WRITE)
+	var out := FileAccess.open(path + ".new", FileAccess.WRITE)
 	if not out:
 		return false
 	if OS.get_name() != "Windows":
 		# On Windows the folder of a user is closed to the others already.
-		FileAccess.set_unix_permissions(file + ".new", FileAccess.UNIX_READ_OWNER | FileAccess.UNIX_WRITE_OWNER)
-	var done := out.store_string(JSON.stringify(now))
+		FileAccess.set_unix_permissions(path + ".new", FileAccess.UNIX_READ_OWNER | FileAccess.UNIX_WRITE_OWNER)
+	var done := out.store_string(text)
 	out.close()
-	return done and DirAccess.rename_absolute(file + ".new", file) == OK
+	return done and DirAccess.rename_absolute(path + ".new", path) == OK
 
 
 ## What was kept, for OnlineClient.come_back, or nothing.
@@ -55,6 +70,11 @@ static func kept() -> Dictionary:
 static func forget(client: OnlineClient) -> void:
 	if kept().get("token", "") not in ["", client.seat_to_keep().get("token")]:
 		return
+	give_up()
+
+
+## Deletes the file, whoever it is about. The server does not hear of it, so the others wait for as long as they want to.
+static func give_up() -> void:
 	for path: String in [file, file + ".new"]:
 		if FileAccess.file_exists(path):
 			DirAccess.remove_absolute(path)
