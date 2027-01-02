@@ -52,8 +52,9 @@ In a room, before a game and after one:
 | `deck` | Your deck: `list` is a text as in the engine's [FORMATS.md](https://github.com/Xioshiva/openmagic-stack/blob/main/docs/FORMATS.md), also one that Moxfield, Archidekt, MTGTop8 and others wrote. `done` has `notes` if something was guessed or left out, such as the commander or a maybeboard: show them to the player. The error says what is wrong with the deck. `name` is for the others to read |
 | `ready` | `"ready": true` or `false`. You need a deck for it |
 | `figure` | Which character stands for you: `figure` is a text of at most 40 letters, such as `"otter"`, or `null`. The server does not look into it; it is for clients that show players as characters, so that everybody sees the same one |
+| `name` | Another `name` for you, like the one at `join`: if somebody here has it already, you get a number with it. Only if `welcome.can` has `name` |
 | `options` | Host: change `options`. Send only what should change; the rest stays. With another format, clock or `best_of`, everybody has to say again that they are ready |
-| `bot` | Host: put a bot into a free seat or change one: `seat`, `bot` (a name from `welcome.bots`), `list`, and if you like `name` and `figure` |
+| `bot` | Host: put a bot into a free seat or change one: `seat`, `bot` (a name from `welcome.bots`), `list`, and if you like `name`, `figure` and `deck`, what its deck is called for everybody to read (if `welcome.can` has `bot_deck`) |
 | `free` | Host: empty a `seat`, whoever sits there |
 | `start` | Host: begin. All players have to be ready and at least two seats taken. Free seats disappear, so look at `you` in the next `room` |
 
@@ -91,7 +92,7 @@ At any time in a room:
 
 | Message | Meaning |
 |---|---|
-| `welcome` | `protocol`, `server` (its version), `formats` (as the engine's `formats()`: with the real cards also Standard, Modern, Brawl and so on, each with its banned cards), `bots`, `cards` (how many it knows), `card_set` (`all` with the real cards, `starter` with only the engine's own), `key_needed` (for making rooms), `can` (what it understands that older servers do not: `emote`, `after` for `next_card` and `show_hand`, `payment`, `foresee_fight`; missing if it can do nothing of that) |
+| `welcome` | `protocol`, `server` (its version), `formats` (as the engine's `formats()`: with the real cards also Standard, Modern, Brawl and so on, each with its banned cards), `bots`, `cards` (how many it knows), `card_set` (`all` with the real cards, `starter` with only the engine's own), `key_needed` (for making rooms), `can` (what it understands that older servers do not: `emote`, `after` for `next_card` and `show_hand`, `payment`, `foresee_fight`, `name`, `bot_deck`; missing if it can do nothing of that) |
 | `seated` | You have a seat: `room`, `seat`, `token`. Keep the token and show it to nobody. With it, `resume` gets you back |
 | `room` | The room as it is now, see below. Comes after every change |
 | `update` | The game as you see it. Comes after every change, and is the whole state, not a difference |

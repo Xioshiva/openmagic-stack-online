@@ -56,6 +56,7 @@ fn prepare(w: &Words) -> Result<Client, String> {
             list,
             name: None,
             figure: None,
+            deck: String::new(),
         })
         .map_err(words)?;
     }
