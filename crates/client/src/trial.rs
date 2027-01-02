@@ -282,6 +282,8 @@ struct Player {
     dice: Dice,
     memory: Memory,
     report: Report,
+    /// Counted from zero among the people of a game.
+    number: usize,
     /// The last thing that came.
     revision: usize,
     moves: usize,
@@ -304,6 +306,7 @@ impl Player {
             dice: Dice(seed),
             memory: Memory::default(),
             report: Report::default(),
+            number,
             revision: 0,
             moves: 0,
             sideboarded: 0,
@@ -388,7 +391,8 @@ impl Player {
         Ok(false)
     }
 
-    /// Exchanges a card of the main deck, most of the time.
+    /// Exchanges a card of the main deck, most of the time. The first player always does it at their first chance, so that
+    /// every match has a changed deck.
     fn sideboard(&mut self, u: &GameUpdate) -> Result<(), String> {
         let next = u.of_match.as_ref().and_then(|m| m.next.as_ref());
         let mut deck = next.and_then(|n| n.deck.clone()).ok_or("nobody told me my deck")?;
@@ -398,7 +402,7 @@ impl Player {
         };
         let there = |list: &[(String, u32)]| (0..list.len()).filter(|i| list[*i].1 > 0).collect::<Vec<_>>();
         let (main, side) = (there(&deck.main), there(&deck.sideboard));
-        if !main.is_empty() && !side.is_empty() && self.dice.below(4) > 0 {
+        if !main.is_empty() && !side.is_empty() && (self.number + self.sideboarded == 0 || self.dice.below(4) > 0) {
             let out = main[self.dice.below(main.len())];
             let into = side[self.dice.below(side.len())];
             let (out, into) = (deck.main[out].0.clone(), deck.sideboard[into].0.clone());
@@ -466,7 +470,7 @@ impl Player {
         let host = self.client.seated.as_ref().is_some_and(|s| s.seat == 0);
         let mine = u.decision.is_some();
         let choose = |revision, option| Request::Choose { revision, option, game };
-        let (what, request, codes): (&str, Request, &[ErrorCode]) = match self.dice.below(10) {
+        let (what, request, codes): (&str, Request, &[ErrorCode]) = match self.dice.below(11) {
             0 if !mine => (
                 "another player's choice",
                 choose(revision, 0),
@@ -516,6 +520,13 @@ impl Player {
                     sideboard: Some(vec![]),
                 },
                 &[Illegal, NotYourDecision, GameOver],
+            ),
+            9 if self.trial.people > 1 => (
+                "the hand of somebody else",
+                Request::ShowHand {
+                    seat: Some((u.seat.0 as usize + 1) % self.trial.people),
+                },
+                &[BadRequest],
             ),
             _ => ("another start", Request::Start {}, &[NotHost, BadRequest]),
         };

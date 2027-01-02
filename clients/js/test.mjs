@@ -105,11 +105,28 @@ class Player {
     const option = has('play_land') ?? has('cast') ?? has('attack') ?? word('keep', 'pass', 'done', 'auto_pay') ?? options[0]
     try {
       if (this.every) await wait(this.every)
+      if (this.ahead) await this.lookAhead(update, option)
       await this.online.request('choose', { revision: update.revision, game: update.game, option: option.index })
     } catch (e) {
       assert(e instanceof OnlineError)
       assert(['connection', 'stale', 'game_over', 'bad_request'].includes(e.code), `${e.code}: ${e.message}`)
       this.answered = null
+    }
+  }
+
+  /** What it would cost and how the fight would end. The answers come in the order of the questions, each to its own. */
+  async lookAhead({ revision, game }, { index, choice }) {
+    const { online, ahead } = this
+    const moment = { revision, game }
+    if (choice.cast !== undefined) {
+      const ask = fields => online.request('payment', { ...moment, ...fields })
+      const [cast, now] = await Promise.all([ask({ option: index }), ask({})])
+      assert.equal(now.payment, null)
+      ahead.paid.push(cast.payment)
+    }
+    if (choice.attack) {
+      const plan = [{ creature: choice.attack.attacker, against: choice.attack.defender }]
+      ahead.fights.push(await online.request('foresee_fight', { ...moment, plan }))
     }
   }
 
@@ -165,7 +182,7 @@ try {
     const { warn } = console
     console.warn = () => {}
     const got = []
-    for (const kind of ['room', 'update', 'said', 'voice', 'bye']) online.on(kind, m => got.push(m))
+    for (const kind of ['room', 'update', 'said', 'emoted', 'voice', 'bye']) online.on(kind, m => got.push(m))
     const seats = [{ kind: 'free' }]
     for (const m of [
       null, 7, [], {}, { type: 'constructor' }, { type: 'on' }, { type: 'later' }, { type: 'room' },
@@ -174,7 +191,10 @@ try {
       { type: 'update', game: 1, revision: 0, seat: 0, names: ['a'], events: [], seen: -1, view: { players: [] }, decision: null },
       { type: 'update', game: 1, revision: 0, seat: 0, names: ['a'], events: [], seen: 0, view: { players: [] }, decision: null,
         match: { best_of: 3, game: 1, wins: [0, 0], results: [], result: null, next: { ready: [false, false], chooser: 0 } } },
-      { type: 'said', seat: 0, name: 'x', text: { html: 1 } }, { type: 'voice', seat: 0, level: 'loud' }, { type: 'bye' },
+      { type: 'update', game: 1, revision: 0, seat: 0, names: ['a'], events: [], seen: 0, view: { players: [] }, decision: null,
+        after: [{ hand: 'all', left: 1, shown: true }] },
+      { type: 'payment', id: 1, payment: { objects: 'all' } }, { type: 'fight_foreseen', id: 1, gone: [1], players: [] },
+      { type: 'emoted', seat: 0, emote: { html: 1 } }, { type: 'said', seat: 0, name: 'x', text: { html: 1 } }, { type: 'voice', seat: 0, level: 'loud' }, { type: 'bye' },
     ]) online.read(m)
     assert.deepEqual(got, [])
     online.read({ type: 'room', room: 'X', phase: 'lobby', options: {}, game: 0, host: 0, you: 0, seats, new_field: 1 })
@@ -256,8 +276,32 @@ try {
     for (const seat of [2, 3]) await online.request('bot', { seat, bot: online.welcome.bots[0], list: deck })
     await Promise.all([ann.getReady(), ben.getReady()])
     await online.request('start')
+    ann.ahead = { paid: [], fights: [] }
+    const shown = []
+    ben.online.on('emoted', m => shown.push(m))
+    assert(['emote', 'after', 'payment', 'foresee_fight'].every(what => online.can(what)) && !online.can('fly'))
+    await online.emote('nice')
+    await assert.rejects(online.emote('<b>'), { code: 'bad_request' })
+    await assert.rejects(online.showHand(), { code: 'illegal' })
     await Promise.all([ann.over(), ben.over()])
     assert.equal(online.update.names.length, 4)
+    assert.deepEqual(shown, [{ seat: 0, emote: 'nice' }])
+    const { paid, fights } = ann.ahead
+    assert(paid.length && paid.every(p => p.objects.length > 0 && p.life === 0))
+    assert(fights.length && fights.every(f => f.players[0].damage > 0 && f.players[0].player !== 0))
+    await assert.rejects(online.request('payment', { revision: 0 }), { code: 'game_over' })
+
+    // Afterwards they look at what would have come.
+    const after = seat => ben.online.update.after[seat]
+    const { left } = after(0)
+    await online.nextCard()
+    await until(ben.online, 'update', () => after(0).left === left - 1)
+    assert.equal(after(0).next, undefined)
+    await online.showHand()
+    await online.showHand(3)
+    await until(ben.online, 'update', () => after(3).shown)
+    assert.deepEqual([after(0).next.length, after(0).hand, after(1).shown], [1, online.update.after[0].hand, false])
+    await assert.rejects(online.showHand(1), { code: 'bad_request' })
     // And another one in the same room.
     await Promise.all([ann.getReady(), ben.getReady()])
     await online.request('start')

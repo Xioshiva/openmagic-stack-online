@@ -89,6 +89,22 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         game: Option<u32>,
     },
+    /// What would be tapped for this option, or without one for what is being cast. Changes nothing.
+    Payment {
+        revision: usize,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        option: Option<usize>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        game: Option<u32>,
+    },
+    /// How the fight would end, as it stands or with these attackers or blocks. Changes nothing.
+    ForeseeFight {
+        revision: usize,
+        #[serde(default)]
+        plan: Vec<rules_session::Fight>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        game: Option<u32>,
+    },
     /// Gives up this game.
     Concede {},
     /// Gives up this game and all others of the match.
@@ -100,6 +116,16 @@ pub enum Request {
         main: Option<Vec<(String, u32)>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sideboard: Option<Vec<(String, u32)>>,
+    },
+    /// After a game: turns up the next card of my library, or of this bot's.
+    NextCard {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seat: Option<usize>,
+    },
+    /// After a game: shows my hand to everybody, or this bot's.
+    ShowHand {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seat: Option<usize>,
     },
     Look {
         #[serde(default)]
@@ -115,6 +141,10 @@ pub enum Request {
 
     Say {
         text: String,
+    },
+    /// Shows a feeling, such as "nice".
+    Emote {
+        emote: String,
     },
     Voice {
         level: f32,
@@ -141,6 +171,10 @@ impl Request {
         match self {
             Request::Deck { .. } | Request::Bot { .. } | Request::Sideboard { .. } => 10,
             Request::Cards { .. } | Request::Record {} | Request::Signal { .. } | Request::Look { .. } => 5,
+            // Everybody gets the whole game again.
+            Request::NextCard { .. } | Request::ShowHand { .. } => 5,
+            // The engine tries it on a copy of the game.
+            Request::Payment { .. } | Request::ForeseeFight { .. } => 2,
             _ => 1,
         }
     }
@@ -312,7 +346,17 @@ mod tests {
 
         let wrong = read(json!({"type": "choose", "id": 8, "revision": -1, "option": 1})).unwrap_err();
         assert_eq!((wrong.id, wrong.code), (Some(8), ErrorCode::BadRequest));
+        let fight =
+            json!({"type": "foresee_fight", "revision": 3, "plan": [{"creature": 31, "against": {"player": 1}}]});
         for v in [
+            fight,
+            json!({"type": "payment", "id": 9, "revision": 3, "option": 1, "game": 2}),
+        ] {
+            let ok = read(v).unwrap();
+            assert_eq!(Numbered::read(&ok.to_json()).unwrap(), ok);
+        }
+        for v in [
+            json!({"type": "foresee_fight", "revision": 3, "plan": [{"creature": 31}]}),
             json!({"type": "jump"}),
             json!({"type": "leave", "why": 1}),
             json!({"type": "ping", "id": "one"}),

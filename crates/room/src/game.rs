@@ -6,10 +6,10 @@
 use crate::{Cards, Random};
 use online_protocol::{ClockView, ErrorCode, Failure, Prefs};
 use rules_bots::Agent;
-use rules_core::{PlayerId, Rng};
+use rules_core::{AutoPayment, Choice, DecisionKind, Foreseen, PlayerId, Rng};
 use rules_formats::DeckRules;
 use rules_formats::Format;
-use rules_session::{DeckLists, Match, Record, Seat, Update};
+use rules_session::{DeckLists, Fight, Match, Record, Seat, Update};
 use std::collections::BTreeMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
@@ -24,6 +24,9 @@ pub(crate) enum Act {
     Concede,
     ConcedeMatch,
     Sideboard(Option<DeckLists>),
+    /// These two are for after a game.
+    NextCard,
+    ShowHand,
 }
 
 #[derive(Debug)]
@@ -126,6 +129,8 @@ impl Running {
             Act::Concede => m.concede(p),
             Act::ConcedeMatch => m.concede_match(p),
             Act::Sideboard(lists) => m.sideboard(p, lists),
+            Act::NextCard => m.next_card(p),
+            Act::ShowHand => m.show_hand(p),
         });
         match done {
             Some(Ok(())) => Ok(()),
@@ -142,6 +147,40 @@ impl Running {
     /// to be asked.
     pub fn automatic(&self, seat: usize, prefs: &Prefs) -> Option<usize> {
         guard(|| self.play.automatic(PlayerId(seat as u8), prefs)).flatten()
+    }
+
+    /// What the engine would use to pay for this option, or for what is being announced.
+    pub fn payment(&self, seat: usize, option: Option<usize>) -> Option<AutoPayment> {
+        guard(|| self.play.payment(PlayerId(seat as u8), option)).flatten()
+    }
+
+    /// How the fight would end, with what this player has in mind.
+    pub fn foresee_fight(&self, seat: usize, plan: &[Fight]) -> Result<Foreseen, Failure> {
+        let seen = guard(|| self.play.session().foresee_fight(PlayerId(seat as u8), plan));
+        match seen {
+            Some(Ok(seen)) => Ok(seen),
+            Some(Err(e)) => Err(Failure::new(e.code.into(), e.message)),
+            None => Err(Failure::new(ErrorCode::Broken, "the rules engine failed at this fight")),
+        }
+    }
+
+    /// What counts as the answer of somebody who has run out of time: to pass, to attack and block
+    /// with nothing more, and to keep the hand. `None` for everything else, and where the
+    /// rules do not allow that, such as for a creature that has to attack.
+    pub fn says_nothing(&self) -> Option<usize> {
+        let decision = self.play.session().game().decision()?;
+        let answer = match decision.kind {
+            DecisionKind::Priority => Choice::Pass,
+            DecisionKind::DeclareAttackers | DecisionKind::DeclareBlockers => Choice::Done,
+            DecisionKind::Mulligan { .. } => Choice::Keep,
+            _ => return None,
+        };
+        decision.options.iter().position(|o| *o == answer)
+    }
+
+    /// Whether the game has a bot in this seat from the start. It has nothing to hide after it.
+    pub fn is_bot(&self, seat: usize) -> bool {
+        self.play.seats().get(seat).is_some_and(|s| s.bot.is_some())
     }
 
     /// Whether this seat still has to say with which deck it plays the next game.

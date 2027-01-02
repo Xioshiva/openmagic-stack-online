@@ -36,6 +36,8 @@ const CHAT_LINES: (f64, f64) = (6.0, 0.5);
 /// The same for the bytes that one player passes on to others with `signal`.
 /// Setting up a call takes a few thousand.
 const SIGNAL_BYTES: (f64, f64) = (64_000.0, 4_000.0);
+/// The same for emotes.
+const EMOTES: (f64, f64) = (3.0, 0.25);
 
 pub struct Room {
     cards: Cards,
@@ -100,6 +102,7 @@ struct Player {
     voice: (f32, u64),
     chat: Budget,
     signals: Budget,
+    emotes: Budget,
 }
 
 /// Fills up steadily, and everything that is sent takes something out. So
@@ -255,6 +258,7 @@ impl Room {
                 voice: (0.0, now),
                 chat: Budget::full(CHAT_LINES, now),
                 signals: Budget::full(SIGNAL_BYTES, now),
+                emotes: Budget::full(EMOTES, now),
             }),
         };
         let mut room = Room {
@@ -323,7 +327,7 @@ impl Room {
                     return self.request_of_ears(conn, id, request);
                 };
                 let leaves = request == Request::Leave {};
-                let done = self.request(seat, request);
+                let done = self.request(seat, id, request);
                 self.answer(conn, id, done);
                 if leaves {
                     self.leave(seat);
@@ -467,6 +471,7 @@ impl Room {
             voice: (0.0, self.now),
             chat: Budget::full(CHAT_LINES, self.now),
             signals: Budget::full(SIGNAL_BYTES, self.now),
+            emotes: Budget::full(EMOTES, self.now),
         });
         self.connect(conn, seat, token, 0);
         Ok(())
@@ -634,7 +639,7 @@ impl Room {
 
     // ---- Requests ----
 
-    fn request(&mut self, seat: usize, request: Request) -> Outcome {
+    fn request(&mut self, seat: usize, id: Option<Id>, request: Request) -> Outcome {
         match request {
             Request::Hello { .. }
             | Request::Create { .. }
@@ -678,6 +683,23 @@ impl Room {
                 self.decides_alone(seat)?;
                 self.act(seat, Act::TakeBack)
             }
+            Request::Payment { revision, option, game } => {
+                self.must_be_current(revision, game)?;
+                let payment = self.running.as_ref().and_then(|r| r.payment(seat, option));
+                self.tell(seat, &Message::Payment { id, revision, payment })
+            }
+            Request::ForeseeFight { revision, plan, game } => {
+                self.must_be_current(revision, game)?;
+                if plan.len() > MAX_PLAN {
+                    return fail(
+                        ErrorCode::BadRequest,
+                        format!("a plan has at most {MAX_PLAN} creatures"),
+                    );
+                }
+                let Some(r) = &self.running else { return Ok(()) };
+                let seen = r.foresee_fight(seat, &plan)?;
+                self.tell(seat, &Message::FightForeseen { id, revision, seen })
+            }
             Request::Concede {} => {
                 self.must_play()?;
                 self.act(seat, Act::Concede)
@@ -696,6 +718,8 @@ impl Room {
                 };
                 self.act(seat, Act::Sideboard(lists))
             }
+            Request::NextCard { seat: at } => self.look_back(seat, at, Act::NextCard),
+            Request::ShowHand { seat: at } => self.look_back(seat, at, Act::ShowHand),
             Request::Look { seen, game } => {
                 let seen = self.seen_of(seen, game);
                 if let Some(link) = &mut self.player(seat).link {
@@ -716,6 +740,7 @@ impl Room {
             }
             Request::StandIn { seat: at, bot } => self.set_stand_in(seat, at, bot),
             Request::Say { text } => self.say(seat, &text),
+            Request::Emote { emote } => self.emote(seat, emote),
             Request::Voice { seat: Some(at), .. } if at != seat => {
                 fail(ErrorCode::BadRequest, "you only speak for yourself")
             }
@@ -1024,6 +1049,20 @@ impl Room {
         }
     }
 
+    /// After a game, everybody decides about their own cards, and anybody about those of a bot.
+    fn look_back(&mut self, seat: usize, at: Option<usize>, act: Act) -> Outcome {
+        let game = self.game;
+        let was_there = self.player(seat).played == game;
+        let Some(r) = self.running.as_ref().filter(|_| was_there) else {
+            return fail(ErrorCode::BadRequest, "there is no game of yours to look back at");
+        };
+        let at = at.unwrap_or(seat);
+        if at != seat && !r.is_bot(at) {
+            return fail(ErrorCode::BadRequest, "only they can show their cards");
+        }
+        self.act(at, act)
+    }
+
     fn act(&mut self, seat: usize, act: Act) -> Outcome {
         let Some(r) = &mut self.running else { return Ok(()) };
         let done = r.act(&self.cards, seat, act);
@@ -1192,7 +1231,10 @@ impl Room {
                     self.show();
                 }
             }
-            if !self.bot_moves(seat, rules_bots::NAMES[0]) {
+            // Nobody finds that they cast something which they never chose.
+            let nothing = self.running.as_ref().and_then(Running::says_nothing);
+            let said = nothing.is_some_and(|option| self.act(seat, Act::Choose(option)).is_ok());
+            if !said && !self.bot_moves(seat, rules_bots::NAMES[0]) {
                 return;
             }
         }
@@ -1285,13 +1327,31 @@ impl Room {
         if self.chat.len() > CHAT {
             self.chat.pop_front();
         }
+        self.tell_everybody(text);
+        Ok(())
+    }
+
+    /// Nobody gets it later: a feeling is for the moment.
+    fn emote(&mut self, seat: usize, emote: String) -> Outcome {
+        if !is_emote(&emote) {
+            return fail(
+                ErrorCode::BadRequest,
+                format!("an emote has 1 to {MAX_EMOTE} small letters or _"),
+            );
+        }
+        let now = self.now;
+        self.player(seat).emotes.take(EMOTES, now, 1.0)?;
+        self.tell_everybody(Message::Emoted { seat, emote }.to_json());
+        Ok(())
+    }
+
+    fn tell_everybody(&mut self, text: String) {
         for conn in self.links().map(|(_, l)| l.conn).collect::<Vec<_>>() {
             self.out.push(Output::Send {
                 conn,
                 text: text.clone(),
             });
         }
-        Ok(())
     }
 
     /// Returns whether that is new.
@@ -1456,10 +1516,7 @@ impl Room {
                 }
             }
         }
-        if let Some(conn) = self.player(seat).link.as_ref().map(|l| l.conn) {
-            self.send(conn, &Message::Cards { cards });
-        }
-        Ok(())
+        self.tell(seat, &Message::Cards { cards })
     }
 
     // ---- Sending ----
@@ -1467,6 +1524,14 @@ impl Room {
     fn send(&mut self, conn: Conn, message: &Message) {
         let text = message.to_json();
         self.out.push(Output::Send { conn, text });
+    }
+
+    /// Only this player hears it, if they are connected.
+    fn tell(&mut self, seat: usize, message: &Message) -> Outcome {
+        if let Some(conn) = self.player(seat).link.as_ref().map(|l| l.conn) {
+            self.send(conn, message);
+        }
+        Ok(())
     }
 
     fn answer(&mut self, conn: Conn, id: Option<Id>, done: Outcome) {

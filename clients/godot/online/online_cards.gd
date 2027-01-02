@@ -46,12 +46,16 @@ func forget() -> void:
 	_complete.clear()
 
 
-## The cards in what a player sees that are not known yet, and those that events tell of.
-func missing(view: Dictionary, events: Array = []) -> Array[int]:
+## The cards in what a player sees that are not known yet, those that events tell of, and those that somebody shows
+## after a game.
+func missing(view: Dictionary, events: Array = [], after: Array = []) -> Array[int]:
 	var found := {}
 	var complete := {}
 	_look_through(view, found, complete)
 	_complete = complete
+	for one: Dictionary in after:
+		for number: Variant in one.get("hand", []) + one.get("next", []):
+			_note(number, found)
 	for one: Variant in events:
 		var about := OnlineMessage.part(one, "event") if one is Dictionary else {}
 		# In others, "card" is the id of an object.

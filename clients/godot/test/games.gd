@@ -9,6 +9,8 @@ var _decks := ""
 var _only: PackedStringArray = []
 var _port := 7800
 var _running: Array[int] = []
+## What the server said about the future: {payments, fights}, while a test wants to know.
+var _ahead := {}
 
 
 func run(arguments: PackedStringArray) -> void:
@@ -110,11 +112,15 @@ func _play(game: OnlineGame, until_when := Callable()) -> void:
 			await _fight(game, step)
 		else:
 			var lands := options.filter(func(o: Dictionary) -> bool: return TableGame.choice_of(o) == "play_land")
-			await game.choose(lands[0] if lands else options[(step * PICK) % options.size()])
+			var wanted: Dictionary = lands[0] if lands else options[(step * PICK) % options.size()]
+			if _ahead and TableGame.choice_of(wanted) == "cast":
+				await _look_at_payment(game, wanted)
+			await game.choose(wanted)
 		# A test may have cut the line just now. The game has to go on once it is back, see above.
 		var away := game.closed or game.client.status == OnlineClient.Status.RETURNING
 		check(game.problem == "" or away or until_when and until_when.call(), "%d: %s" % [game.seat, game.problem])
 		step += 1
+
 
 func _fight(game: OnlineGame, step: int) -> void:
 	game.fight.pick_rest()
@@ -122,10 +128,22 @@ func _fight(game: OnlineGame, step: int) -> void:
 		var whom := game.fight.targets_of(game.fight.picked[0])
 		step += 1
 		game.fight.aim(whom[step % whom.size()], game.fight.picked[0])
+	if _ahead and game.fight.size():
+		game.foresee()
+		if await until(func() -> bool: return not game.outcome.is_empty(), "how the fight would end"):
+			_ahead.fights += 1
+			check(game.outcome.players.all(func(one: Dictionary) -> bool: return one.life < 21 and not one.lost) and not game.outcome.unsure, "what is foreseen: %s" % game.outcome)
 	await game.confirm_fight()
 	if game.my_turn_to_choose() and game.fight.note:
 		var ends: Array = game.state.decision.options.filter(func(o: Dictionary) -> bool: return TableGame.choice_of(o) == "done")
 		await game.choose(ends[0] if ends else game.state.decision.options[0])
+
+
+## What would be tapped is there, and upright.
+func _look_at_payment(game: OnlineGame, option: Dictionary) -> void:
+	var would := await game.payment(option.index)
+	_ahead.payments += 1
+	check(would and would.objects and would.objects.all(func(id: int) -> bool: return game.permanent(id) and not game.permanent(id).tapped), "what %s costs: %s" % [option.text, would])
 
 
 ## Lets all of them play at the same time. When one of them stops, the others may still wait for what it does next.
@@ -220,12 +238,26 @@ func _two_play_and_one_gets_lost() -> void:
 		check("Ann [b]" in log and not "Player 2" in log, "names in the log")
 		check(games[i].state.view.hand.all(func(c: Dictionary) -> bool: return players[i].cards.definition(c.card).name == c.now.name), "the cards are known")
 	check(games[0].state.view.result == games[1].state.view.result, "both know who won")
+	await _look_back(games[0], games[1])
 	var record := await players[0].record()
 	check(record.begins_with("{") and JSON.parse_string(record) is Dictionary, "the record: %s" % record.left(50))
 	check((await players[0].voice_key()).length() == 32 and await players[1].voice_key() == "", "only the host gets a voice key")
 	for i in 2:
 		await _check_story(players[i], games[i])
 	_end(players, games)
+
+
+## The next cards of somebody, which only they see until they show their hand.
+func _look_back(ann: OnlineGame, ben: OnlineGame) -> void:
+	var left: int = ann.unplayed()[0].left
+	for i in mini(left, 2):
+		await ann.turn_up()
+	check(ann.unplayed()[0].next.size() == mini(left, 2) and ann.problem == "", "Ann sees what would have come: %s, %s" % [ann.unplayed()[0], ann.problem])
+	check(not ben.unplayed()[0].has("next") and not ben.unplayed()[0].shown, "and Ben does not: %s" % ben.unplayed()[0])
+	await ann.show_hand()
+	await until(func() -> bool: return ben.unplayed()[0].shown, "Ann shows her cards", 5)
+	check(ben.unplayed()[0].next == ann.unplayed()[0].next and ben.unplayed()[0].hand.size() == ann.state.view.hand.size(), "the same cards for both: %s" % ben.unplayed()[0])
+	check((ben.unplayed()[0].hand + ben.unplayed()[0].next).all(func(n: int) -> bool: return ben.client.cards.is_known(n)), "and Ben knows them")
 
 
 func _four_with_bots() -> void:
@@ -239,6 +271,13 @@ func _four_with_bots() -> void:
 	for at in [2, 3]:
 		_fine(await players[0].ask({"type": "bot", "seat": at, "bot": players[0].welcome.bots[0], "list": lists[at % lists.size()], "name": "Bot"}), "a bot sits down")
 	var games := await _begin(players)
+	var felt := []
+	games[1].emoted.connect(func(at: int, what: String) -> void: felt.append([at, what]))
+	for what: String in ["hello", "jump", "nice", "wow", "nice"]:
+		games[0].emote(what)
+	check(not games[0].can_emote(), "only a few feelings at once")
+	await until(func() -> bool: return felt.size() == 3, "feelings", 3)
+	check(felt == [[0, "hello"], [0, "nice"], [0, "wow"]], "feelings: %s" % [felt])
 	check(games[0].setup.format == format and games[0].is_bot(3) and games[0].setup.seats[2].bot is String, "the bots are known: %s" % games[0].setup)
 	# A long game, so one gives up after a while, and the other one leaves.
 	await _play_together(games, func() -> bool: return games[0].table_turn > 4)
@@ -488,6 +527,7 @@ func _fights_on_the_table() -> void:
 	var players := await _room(["Ann", "Ben"], {"format": "open", "seats": 2, "pace_ms": 0}, ["26 Plains\n34 Standing Troops"])
 	var games := await _begin(players)
 	var most := [0, 0]
+	_ahead = {"payments": 0, "fights": 0}
 	for game in games:
 		game.changed.connect(func(events: Array) -> void:
 			# The server may be past the fight already when it tells of it.
@@ -496,6 +536,8 @@ func _fights_on_the_table() -> void:
 	# Until it happened, however the cards fall.
 	await _play_together(games, func() -> bool: return games[0].table_turn > 5 and most[0] > 1 and most[1] > 0)
 	check(most[0] > 1 and most[1] > 0, "attackers at once, and blocks: %s" % [most])
+	check(_ahead.payments > 0 and _ahead.fights > 0, "the server told what would be: %s" % _ahead)
+	_ahead = {}
 	_end(players, games)
 
 
@@ -553,6 +595,7 @@ func _a_match() -> void:
 	await until(func() -> bool: return games.all(func(g: OnlineGame) -> bool: return g.is_over() and g.standing().next != null), "the end of the first game")
 	check(not games[1].is_match_over() and games[1].standing().wins == [0, 1] and not games[1].my_turn_to_choose(), "it stands at %s" % [games[1].standing().wins])
 	check(games[0].clock().beside > 100, "there is a time limit: %s" % games[0].clock())
+	check(games[0].time_limit() == {"free": 600.0, "reserve": 0.0}, "and everybody has the same at first: %s" % games[0].time_limit())
 	await _check_story(players[0], games[0])
 	# Who came anew has the seat now.
 	_fine(await players[0].come_back(players[0].seat_to_keep()), "back again")

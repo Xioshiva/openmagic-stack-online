@@ -13,6 +13,8 @@ signal room_changed(room: Dictionary)
 ## `update.anew`: all events came once more. `update.went_back`: because the server crashed and lost the last moments.
 signal updated(update: Dictionary)
 signal said(seat: int, who: String, text: String)
+## Somebody shows a feeling, also this player. `what` is a word from the protocol, or one that is not known here.
+signal emoted(seat: int, what: String)
 ## Somebody speaks this loud now, from 0 to 1.
 signal voiced(seat: int, level: float)
 ## What the client in another seat passed on. Anything can be in it.
@@ -56,7 +58,7 @@ var status := Status.OFF:
 		if now != status:
 			status = now
 			status_changed.emit(now)
-## What the server said about itself: formats, bots, cards, key_needed.
+## What the server said about itself: formats, bots, cards, key_needed, can.
 var welcome := {}
 var room := {}
 var seat := -1
@@ -102,6 +104,7 @@ var _went_back := false
 var _record := ""
 var _voice_key := ""
 var _learning := {}  # card number: true
+var _muted := {}  # name: true
 
 
 ## Waits for one message.
@@ -251,6 +254,7 @@ func _forget_seat() -> void:
 	room = {}
 	_forget_game()
 	chat.clear()
+	_muted.clear()
 	_heard = 0
 	why = ""
 
@@ -291,7 +295,7 @@ static func _error(code: String, message: String) -> Dictionary:
 
 # ---- Requests ----
 
-## Sends a request and waits for the answer: {"type": "done"}, or an error with `code` and `message`. The code is "lost"
+## Sends a request and waits for the answer: {"type": "done"}, or what was asked for, or an error with `code` and `message`. The code is "lost"
 ## if the connection ended before.
 func ask(request: Dictionary) -> Dictionary:
 	_next += 1
@@ -317,6 +321,29 @@ func record() -> String:
 	_record = ""
 	await ask({"type": "record"})
 	return _record
+
+
+## Whether the server understands something that older ones do not, such as "emote". See `can` in the protocol.
+func can(what: String) -> bool:
+	return what in OnlineMessage.list(welcome, "can")
+
+
+## Leaves out what this player writes and feels, for as long as we are in this room. They do not hear of it.
+func mute(at: int, on := true) -> void:
+	if on:
+		_muted[_name_of(at)] = true
+	else:
+		_muted.erase(_name_of(at))
+
+
+func is_muted(at: int) -> bool:
+	return _muted.has(_name_of(at))
+
+
+## No two in a room have the same one, and seats can move up before a game.
+func _name_of(at: int) -> String:
+	var seats: Array = room.get("seats", [])
+	return seats[at].get("name", "") if at >= 0 and at < seats.size() else ""
 
 
 ## Between two games of a match: plays the next one with these lists, {main, sideboard} as in `update.match.next.deck`, or
@@ -453,8 +480,10 @@ func _receive(message: Dictionary) -> void:
 		return
 	_clock = 0
 	match message.type:
-		"done", "error":
+		"done", "error", "payment":
 			_answer(message)
+		"fight_foreseen":
+			_answer(OnlineMessage.outcome_of(message))
 		"welcome":
 			if welcome and (welcome.get("server") != message.get("server") or welcome.get("cards") != message.get("cards")):
 				cards.forget()
@@ -468,6 +497,10 @@ func _receive(message: Dictionary) -> void:
 				_take_update(message)
 		"said":
 			_hear(message)
+		"emoted":
+			var who := OnlineMessage.number(message, "seat", -1)
+			if not is_muted(who):
+				emoted.emit(who, OnlineMessage.words(message, "emote"))
 		"voice":
 			var level: Variant = message.get("level")
 			voiced.emit(OnlineMessage.number(message, "seat", -1), clampf(level, 0, 1) if level is float or level is int else 0.0)
@@ -524,6 +557,8 @@ func _hear(message: Dictionary) -> void:
 		return
 	_heard = number
 	var line := {"number": number, "seat": OnlineMessage.number(message, "seat", -1), "who": OnlineMessage.words(message, "name"), "text": OnlineMessage.words(message, "text")}
+	if _muted.has(line.who):
+		return
 	chat.append(line)
 	if chat.size() > CHAT:
 		chat.pop_front()

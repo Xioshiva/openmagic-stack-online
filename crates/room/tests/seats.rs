@@ -362,7 +362,11 @@ fn the_clock() {
             ..options("open", 2)
         },
     );
-    let asked = if t[1].count() > 0 { 1 } else { 2 };
+    // The first questions are about the hands.
+    while t[1].game["decision"]["kind"] != "priority" {
+        assert!(t.click());
+    }
+    let asked = 1;
     let seat = t[asked].seat;
     let clock = |t: &Table| -> ClockView { serde_json::from_value(t[asked].game["clock"].clone()).unwrap() };
     assert_eq!(
@@ -383,7 +387,7 @@ fn the_clock() {
     t.wait(54_000);
     assert_eq!(t[asked].revision(), revision);
     t.wait(2_000);
-    assert!(t[asked].revision() > revision, "out of time, so a bot decides");
+    assert!(t[asked].revision() > revision, "out of time");
     assert_eq!(player(&t, seat).1, None);
     // Without an answer three times in a row, a bot takes over.
     for _ in 0..200 {
@@ -407,6 +411,50 @@ fn the_clock() {
         }
     }
     panic!("no bot took over");
+}
+
+/// Whoever runs out of time does nothing, instead of what a bot would do for them.
+#[test]
+fn out_of_time_means_to_pass() {
+    let clock = Some(Clock {
+        free_s: 10,
+        reserve_s: 0,
+    });
+    let mut t = playing(
+        21,
+        Options {
+            clock,
+            ..options("open", 2)
+        },
+    );
+    let mut passed = vec![];
+    while t.phase() == Phase::Playing && passed.len() < 40 {
+        let d = t[1].decision().clone();
+        let quiet = match d["kind"].as_str() {
+            Some("priority") => "pass",
+            Some("declare_attackers" | "declare_blockers") => "done",
+            _ if d["kind"]["mulligan"].is_object() => "keep",
+            _ => {
+                assert!(t.click());
+                continue;
+            }
+        };
+        let options = d["options"].as_array().unwrap();
+        let option = options.iter().position(|o| o["choice"] == quiet).unwrap();
+        passed.push((t[1].revision(), option));
+        t.wait(10_000);
+        // So that no bot takes over.
+        t.ask(1, Request::StandIn { seat: 0, bot: None }).unwrap();
+    }
+    assert!(passed.len() > 10, "{passed:?}");
+    t.ask(1, Request::Concede {}).unwrap();
+    t.ask(1, Request::Record {}).unwrap();
+    let record = t[1].other.last().unwrap()["record"].clone();
+    let record: rules_session::Record = serde_json::from_value(record).unwrap();
+    for (revision, option) in passed {
+        let done = &record.actions[revision];
+        assert!(matches!(done, rules_session::Action::Choose(o) if *o as usize == option));
+    }
 }
 
 #[test]
@@ -548,6 +596,34 @@ fn talking() {
         t.ask(1, Request::Signal { to: 2, data: long }),
         Err(ErrorCode::BadRequest)
     );
+}
+
+#[test]
+fn emotes() {
+    let mut t = two(16, options("open", 3));
+    let show = |t: &mut Table, conn, emote: &str| t.ask(conn, Request::Emote { emote: emote.into() });
+    show(&mut t, 2, "good_game").unwrap();
+    for conn in [1, 2] {
+        let got = t[conn].other.last().unwrap();
+        assert_eq!(
+            *got,
+            serde_json::json!({"type": "emoted", "seat": 1, "emote": "good_game"})
+        );
+    }
+    for wrong in ["", "Nice", "a b", "<b>", &"x".repeat(25)] {
+        assert_eq!(show(&mut t, 1, wrong), Err(ErrorCode::BadRequest), "{wrong}");
+    }
+    // Nobody can be a nuisance with them, and each has their own limit.
+    let shown = (0..20).filter(|_| show(&mut t, 1, "nice").is_ok()).count();
+    assert_eq!(shown, 3);
+    assert_eq!(show(&mut t, 1, "nice"), Err(ErrorCode::TooFast));
+    show(&mut t, 2, "oops").unwrap();
+    t.wait(4_000);
+    show(&mut t, 1, "nice").unwrap();
+    assert_eq!(show(&mut t, 1, "nice"), Err(ErrorCode::TooFast));
+    // A feeling is for the moment.
+    t.join(3, "Cleo").unwrap();
+    assert!(t[3].other.is_empty());
 }
 
 #[test]

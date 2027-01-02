@@ -1,6 +1,6 @@
 //! Room codes, and names that people typed.
 
-use crate::MAX_NAME;
+use crate::{MAX_EMOTE, MAX_NAME};
 
 /// Without letters and digits that look alike.
 pub const CODE_LETTERS: &[u8; 31] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -54,6 +54,12 @@ fn is_mark(c: char) -> bool {
         | '\u{20d0}'..='\u{20ff}' | '\u{fe00}'..='\u{fe2f}')
 }
 
+/// Whether this can be the name of an emote: small letters and `_`. Which ones there are is up to
+/// the clients.
+pub fn is_emote(name: &str) -> bool {
+    (1..=MAX_EMOTE).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+}
+
 pub fn clean_name(typed: &str) -> Option<String> {
     clean(typed, MAX_NAME)
 }
@@ -67,6 +73,14 @@ mod tests {
         assert_eq!(read_code(" kxp-7qd "), Some("KXP7QD".into()));
         for wrong in ["", "KXP7Q", "KXP7QDD", "KXP7Q0", "../../", "KXP7QÄ"] {
             assert_eq!(read_code(wrong), None, "{wrong}");
+        }
+    }
+
+    #[test]
+    fn emotes_are_plain_words() {
+        assert!(is_emote("good_game") && is_emote(&"x".repeat(MAX_EMOTE)));
+        for wrong in ["", "Nice", "nice!", "b ad", "é", "<b>", &"x".repeat(MAX_EMOTE + 1)] {
+            assert!(!is_emote(wrong), "{wrong}");
         }
     }
 
