@@ -26,18 +26,17 @@ linux|  5. Same page: click "Reset Token" and copy the token. Open a text editor
 linux|     paste it, and save it in this folder as token.txt, with nothing else in it.
      The token is a password. Send it to nobody, also not to us. If somebody
      has seen it, click "Reset Token" again.
-windows|  6. Start the game server, and then "Start Discord bot.cmd". It says that it
-windows|     has signed in, and shows a long address. Open that in your browser, choose
-linux|  6. Start the game server, and then ./start-discord-bot.sh. It says that it
-linux|     has signed in, and shows a long address. Open that in your browser, choose
+windows|  6. Start "Start Discord bot.cmd". It says that it has signed in, and shows a
+linux|  6. Start ./start-discord-bot.sh. It says that it has signed in, and shows a
+     long address. Open that in your browser, choose
      your Discord server, and confirm. That was the invitation.
 
 
 Each time you play
 ------------------
-windows|  1. Start the game server, and then "Start Discord bot.cmd". Leave both
-linux|  1. Start the game server, and then ./start-discord-bot.sh. Leave both
-     windows open.
+windows|  1. Start "Start Discord bot.cmd", and leave its window open. Start the game
+linux|  1. Start ./start-discord-bot.sh, and leave its window open. Start the game
+     server too, unless your 3D table does that by itself at "Host a game".
   2. Everybody joins the voice channel on Discord and the room in the game.
      Tell your friends about the bot first, see below.
   3. Let the game give the bot a key. You have to be the one who made the room.

@@ -27,11 +27,16 @@ if defined PORT goto run
 curl.exe --silent --max-time 2 --output nul http://127.0.0.1:7777/health && set "PORT=7777"
 curl.exe --silent --max-time 2 --output nul http://127.0.0.1:7778/health && set "PORT=7778"
 if defined PORT goto run
-echo   No game server is running on this computer. Start the server first, and then this file again.
-goto end
+set "PORT=7777"
+echo   No game server is running on this computer yet. That is fine if your 3D table starts one
+echo   when you click "Host a game". Otherwise start the server now.
+echo   The bot looks for it when you type /listen.
+goto start
 
 :run
 echo   It uses the game server on port %PORT% of this computer.
+
+:start
 echo   In Discord, join the voice channel and type /listen. DISCORD.txt says the rest.
 echo   Close this window to stop the bot.
 echo.
