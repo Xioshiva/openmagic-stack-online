@@ -32,12 +32,14 @@ if [ -z "$port" ]; then
         fi
     done
 fi
-if [ -z "$port" ]; then
-    echo "  No game server is running on this computer. Start the server first, and then this again."
-    echo "  If one is running all the same, name its port: ./start-discord-bot.sh 7777"
-    exit 1
+if [ -n "$port" ]; then
+    echo "  It uses the game server on port $port of this computer."
+else
+    port=7777
+    echo "  No game server is running on this computer yet. That is fine if your 3D table starts one"
+    echo "  when you click \"Host a game\". Otherwise start the server now."
+    echo "  The bot looks for it when you type /listen."
 fi
-echo "  It uses the game server on port $port of this computer."
 echo "  In Discord, join the voice channel and type /listen. DISCORD.txt says the rest."
 echo "  Ctrl+C stops the bot."
 echo

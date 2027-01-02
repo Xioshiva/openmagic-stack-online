@@ -170,8 +170,9 @@ impl EventHandler for Bot {
 /// What the caller gets to read: that it worked, or why not.
 type Answer = Result<String, String>;
 
-const HOW_TO_GET_A_KEY: &str = "In the room of the game, its host clicks \"Copy the key for Discord\", \
-    or \"Key for Discord\" and \"Copy\" in the browser. Paste all of that into `key`.";
+const HOW_TO_GET_A_KEY: &str = "In the room of the game, its host clicks the button about Discord, \
+    and then \"Copy\" in the browser. Paste all that was copied into `key`. After \"Show who talks on Discord\" at a 3D table \
+    on my computer, `/listen` alone is enough.";
 const NOT_HERE: &str = "I do not listen in this Discord server at the moment. Start me with `/listen`.";
 
 impl Bot {

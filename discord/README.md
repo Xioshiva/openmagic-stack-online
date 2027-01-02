@@ -6,9 +6,9 @@ switch on a microphone in the game.
 
 It only sends numbers. It does not record, does not understand what you say, and writes nothing to the disk.
 
-> **This has never run against Discord itself.** Whoever wrote it had no Discord application. It has been tried with a real game server and with an
-> imitation of Discord, made from Discord's documentation, and there it works. What exactly was checked is [at the end](#what-has-been-checked).
-> If something is different in reality, please write an issue.
+> **This has hardly run against Discord itself.** It has signed in there and answered `/listen`, but nobody has told us yet whether it heard the players. It has
+> been tried with a real game server and with an imitation of Discord, made from Discord's documentation, and there all of it works. What exactly was
+> checked is [at the end](#what-has-been-checked). If something is different in reality, please write an issue.
 
 One person does all of this, usually the host of the game. The others only have to talk.
 
@@ -105,10 +105,11 @@ Besides that, Discord asks each bot which news it wants ("intents"). This one as
 ## 5. Play
 
 1. Everybody joins the game and the voice channel. **Ask whether the bot is all right for everybody.**
-2. The host copies the **voice key** in the room of the game: in the 3D table with "Copy the key for Discord", in the browser with "Key for Discord" and then "Copy". During
-   a game in the browser, that is behind "Voice".
-3. The host is in the voice channel, types `/listen`, and pastes all of it into `key`. Only the host sees the answer. The bot joins the
-   channel and says in its chat that it listens.
+2. The host gets a **voice key** for the bot in the room of the game. In the 3D table that is "Show who talks on Discord", which leaves the room and the key
+   where a bot on the same computer finds them; for a bot elsewhere, a second click copies them. (An older table has "Copy the key for Discord" instead.) In the
+   browser it is "Key for Discord" and then "Copy", during a game behind "Voice".
+3. The host is in the voice channel and types `/listen`: alone after "Show who talks on Discord", and otherwise with all that was copied in `key`. Only the host sees the
+   answer. The bot joins the channel and says in its chat that it listens.
 4. `/who` shows which seat belongs to whom. The bot compares the names at the table with the nickname, the display name and the user name in
    Discord; capital letters, spaces and signs do not matter. If two would fit, it does not guess.
 5. Whoever is missing there types `/seat` with the number of their seat in that list.
@@ -128,7 +129,7 @@ Good to know:
 - The bot leaves by itself when the last person leaves the voice channel, when somebody moves it to another channel, when the host asks for a new
   key, and when the room is gone. It says so in the chat.
 - If the connection to the game server breaks, it tries again for half an hour. After a restart of the server, the old key is worth
-  nothing, so get a new one and use `/listen` again.
+  nothing, so get a new one and use `/listen` again. A server that the 3D table started ends with the table.
 - It can listen in one voice channel for each Discord server. For two tables at the same time in one Discord server, make a second bot.
 
 ## What the others have to know
@@ -196,7 +197,8 @@ event `RtpPacket` has the right length.
 - The whole bot has run against an imitation of Discord on one computer: signing in, commands, joining, encrypted sound with Discord's end-to-end encryption in version 1,
   somebody joining that encryption later, a change of the voice server, being moved and being thrown out. The imitation is not in this repository.
   It was made by the same people from the same documentation, and its encryption comes from the same library, so it shares their mistakes.
-- **Not checked:** anything with Discord itself, its pages, the invitation, real voices, and how the limits for the loudness feel with real microphones
+- With Discord itself, somebody made a bot as described above and invited it. It signed in, showed its commands and answered `/listen`.
+- **Not checked:** real voices on Discord, and how the limits for the loudness feel with real microphones
   (`QUIET` and `LOUD` in `loudness.rs`).
 - For every pull request, GitHub builds it on Linux and on Windows with Visual Studio, and runs the tests there. macOS has not been tried.
 
