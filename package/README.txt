@@ -41,6 +41,14 @@ With the 3D table
   The same room is open to the 3D table, Tapped Out Isle:
   https://github.com/Xioshiva/openmagic-stack-3d-table/releases/latest
   This package is there, too. Take both from the same version.
+  1. Start the server for your home network, as above.
+  2. At the 3D table, click "With friends", "Host a game", and then "Copy the
+     invitation". It is one line, such as http://192.168.1.20:7777/#room=KXP7QD.
+  3. Send it to your friends. They paste it at the 3D table under "Join a
+     friend", or open it in a browser.
+  If there is a folder "server" in the folder of your 3D table, it starts the
+  server by itself when you click "Host a game". Then you need this package only
+  for the Discord bot.
 
 Over the internet
   Not set up here on purpose. docs/RUNNING.md in the repository below says

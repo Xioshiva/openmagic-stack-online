@@ -40,23 +40,25 @@ linux|  1. Start the game server, and then ./start-discord-bot.sh. Leave both
      windows open.
   2. Everybody joins the voice channel on Discord and the room in the game.
      Tell your friends about the bot first, see below.
-  3. Copy the key in the game. You have to be the one who made the room.
-       In the 3D table: "Copy the key for Discord" in the room.
+  3. Let the game give the bot a key. You have to be the one who made the room.
+       In the 3D table: "Show who talks on Discord" in the room. If the button is
+       called "Copy the key for Discord" there, it copies the key.
        In the browser: "Key for Discord" in the room, and then "Copy". During a
        game it is behind "Voice" at the top.
-     If your 3D table does not have that button yet: make the room in the
-     browser, copy the key there, join with the 3D table, and then leave the
-     room in the browser. The key stays good.
-  4. In Discord, be in the voice channel yourself. Type /listen, choose the
-     command of your bot, paste all of it into "key", and press Enter. Only you
-     see the answer. The bot joins and says in the chat of the channel that it
-     listens.
+  4. In Discord, be in the voice channel yourself. Type /listen and choose the
+     command of your bot.
+       After "Show who talks on Discord", press Enter. The bot finds the room by
+       itself if it runs on the same computer as your 3D table.
+       If you copied a key, paste all of it into "key" first, and press Enter.
+     Only you see the answer. The bot joins and says in the chat of the channel
+     that it listens.
   5. Type /who. It shows which player the bot has matched with which person, by
      their names. Whoever is missing types /seat and their number from that list.
   6. At the end: /stop, or close the window of the bot.
 
-Show the key to nobody else. After a restart of the game server, or in another
-room, copy a new one and use /listen again.
+Show the key to nobody else. Do 3. and 4. again in another room, and after the
+game server was started again. If your 3D table started the server, that is also
+after you closed the table and went back to your game.
 
 
 For your friends (copy this to them)
@@ -74,14 +76,19 @@ If it does not work
                                          open the address from it? Close Discord
                                          and open it again
   "What you pasted has no room in it"    Copy the key again, see 3. above
-  "this key fits no voice here"          Copy a new key in the game
+  /listen alone finds no room            Click "Show who talks on Discord" first.
+                                         If the bot runs on another computer,
+                                         click it again: that copies the key, for
+                                         pasting it into "key"
+  "this key fits no voice here"          Get a new key in the game, see 3. above
   "I cannot write into the chat"         Let the bot's role see the voice channel
                                          and send messages there
   /who says "no sound yet"               Something may hold the sound back, such
                                          as a VPN or a firewall (UDP)
 
 This bot has passed its tests with the real game server and with an imitation of
-Discord. It has never met Discord itself, so the first time is a test for it.
-Please tell us what the window of the bot says if something goes wrong.
+Discord. With Discord itself, it has signed in and answered /listen so far, but
+nobody has told us yet whether it heard everybody. Please tell us what the window
+of the bot says if something goes wrong.
 
 More: https://github.com/Xioshiva/openmagic-stack-online/tree/main/discord
