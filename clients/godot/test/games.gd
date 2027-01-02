@@ -222,6 +222,7 @@ func _two_play_and_one_gets_lost() -> void:
 	check(games[0].state.view.result == games[1].state.view.result, "both know who won")
 	var record := await players[0].record()
 	check(record.begins_with("{") and JSON.parse_string(record) is Dictionary, "the record: %s" % record.left(50))
+	check((await players[0].voice_key()).length() == 32 and await players[1].voice_key() == "", "only the host gets a voice key")
 	for i in 2:
 		await _check_story(players[i], games[i])
 	_end(players, games)

@@ -100,6 +100,7 @@ enum {NO, ASKED, COMING}
 var _anew := NO
 var _went_back := false
 var _record := ""
+var _voice_key := ""
 var _learning := {}  # card number: true
 
 
@@ -318,6 +319,14 @@ func record() -> String:
 	return _record
 
 
+## A new key for a program that hears the players somewhere else and says who speaks, such as a bot in a voice chat, or "".
+## Only for the host. A program with an older key has to go.
+func voice_key() -> String:
+	_voice_key = ""
+	await ask({"type": "voice_key"})
+	return _voice_key
+
+
 ## Learns these cards, as far as they are new. Ends when the server answered.
 func learn(numbers: Array[int]) -> void:
 	var wanted := numbers.filter(func(n: int) -> bool: return not cards.is_known(n) and not _learning.has(n))
@@ -457,6 +466,8 @@ func _receive(message: Dictionary) -> void:
 			cards.learn(OnlineMessage.part(message, "cards"))
 		"record":
 			_record = message.record
+		"voice_key":
+			_voice_key = OnlineMessage.words(message, "key")
 		"bye":
 			_bye = message
 
