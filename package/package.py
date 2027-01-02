@@ -21,7 +21,7 @@ import zipfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent
-TARGETS = {"windows": "x86_64-pc-windows-gnu", "linux": "x86_64-unknown-linux-gnu"}
+TARGETS = {"windows": "x86_64-pc-windows-gnu", "linux": "x86_64-unknown-linux-gnu", "page": "wasm32-unknown-unknown"}
 # The oldest glibc that the programs for Linux start with. README.txt names it, too.
 GLIBC = "2.31"
 OURS = "git+https://github.com/Xioshiva/openmagic-stack?"
@@ -41,7 +41,7 @@ def program(system, name, *more):
 
 
 def licences(system, root, *more):
-    """The licences of all libraries that end up in the program `root`, by their name."""
+    """The licences of all libraries that end up in `root`, by their name."""
     about = json.loads(run("cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", TARGETS[system], *more))
     nodes = {node["id"]: node for node in about["resolve"]["nodes"]}
     used, todo = set(), [p["id"] for p in about["packages"] if p["name"] == root]
@@ -61,6 +61,22 @@ def licences(system, root, *more):
         files = sorted(f for f in [*folder.iterdir(), *folder.glob("opus/*")] if f.is_file() and f.name.upper().startswith(("LICENSE", "LICENCE", "COPYING", "COPYRIGHT", "NOTICE")))
         texts = [f.read_text(encoding="utf-8", errors="replace").strip() + "\n" for f in files]
         out[title] = "\n".join([f"{title}\n{'=' * len(title)}\nLicence: {package['license']}\n{package['repository'] or ''}\n", *texts])
+    return out
+
+
+def page_licences():
+    """The licences of all libraries in the rules engine of the page, which has the engine that the server has."""
+    about = json.loads(run("cargo", "metadata", "--locked", "--format-version", "1"))
+    core = next(pathlib.Path(p["manifest_path"]) for p in about["packages"] if p["name"] == "rules-core")
+    return licences("page", "rules-wasm", "--manifest-path", str(core.parent.parent / "wasm" / "Cargo.toml"))
+
+
+def common_licences(system):
+    """Those of what the compilers add to every program."""
+    rust = pathlib.Path(run("rustc", "--print", "sysroot").strip()) / "share/doc/rust/COPYRIGHT-library.html"
+    out = {"LICENCES-RUST.html": rust.read_bytes()}
+    if system == "windows":
+        out["LICENCES-MINGW.txt"] = pathlib.Path("/usr/share/doc/mingw-w64-common/copyright").read_bytes()
     return out
 
 
@@ -104,10 +120,11 @@ def main():
     texts |= {name: text(HERE / name, system) for name in ("README.txt", "DISCORD.txt")}
     texts["README.txt"] = texts["README.txt"].replace("SERVER_COMMIT", commit).replace("PAGE_COMMIT", page_commit)
     texts["LICENSE.txt"] = (ROOT / "LICENSE").read_text(encoding="utf-8")
-    all_licences = licences(system, "online-server") | licences(system, "online-discord", *bot)
+    all_licences = licences(system, "online-server") | licences(system, "online-discord", *bot) | page_licences()
     texts["LICENCES.txt"] = "\n".join(all_licences[name] for name in sorted(all_licences))
     newline = "\r\n" if system == "windows" else "\n"
     files |= {name: words.replace("\n", newline).encode("utf-8") for name, words in texts.items()}
+    files |= common_licences(system)
     files["web/index.html"] = pathlib.Path(page).read_bytes()
     pack(out, files, starts)
     print(f"{out}: {os.path.getsize(out) / 1e6:.1f} MB from commit {commit}, with the licences of {len(all_licences)} libraries")

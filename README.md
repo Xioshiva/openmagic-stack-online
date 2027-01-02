@@ -18,6 +18,9 @@ cargo run --release -p online-client -- play --bots 3         # play in the term
 cargo run --release -p online-client -- trial --people 4      # let four players try the server out
 ```
 
+Ready packages for Windows and Linux, with the page and the Discord bot, are on the
+[download page of the 3D table](https://github.com/Xioshiva/openmagic-stack-3d-table/releases/latest).
+
 With the [browser interface](https://github.com/Xioshiva/openmagic-stack-web) next to it, `online-server --web FOLDER` hands out that page, and friends need nothing but
 a browser. How to play with friends over the internet: [docs/RUNNING.md](docs/RUNNING.md).
 
