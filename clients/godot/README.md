@@ -76,7 +76,7 @@ await game.run()
 From here on it is used like a `TableGame`. What the server answers for the player follows from the same settings (`stops`,
 `stop_at`, `end_turn`, `auto_pay`, `skip`, full control), from the next question on. The server knows nothing of answers to triggers that ask again
 and again (`always`), nor that triggers go on the stack by themselves (`order_triggers`). It asks, and `OnlineGame` answers that
-before the player sees the question. What is on the table already stays there when a setting changes. In addition there are `clock()`, `note_about(seat)`
+before the player sees the question. What is on the table already stays there when a setting changes. In addition there are `clock()`, `time_limit()`, `note_about(seat)`
 ("not connected", "a bot plays for them") and `let_bot_play(seat, bot)`. `emote(what)` and the signal `emoted` pass through the server, and after
 the game `turn_up()` and `show_hand()` do, too. `problem` also says when the connection is lost.
 

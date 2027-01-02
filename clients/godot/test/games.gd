@@ -574,6 +574,7 @@ func _a_match() -> void:
 	await until(func() -> bool: return games.all(func(g: OnlineGame) -> bool: return g.is_over() and g.standing().next != null), "the end of the first game")
 	check(not games[1].is_match_over() and games[1].standing().wins == [0, 1] and not games[1].my_turn_to_choose(), "it stands at %s" % [games[1].standing().wins])
 	check(games[0].clock().beside > 100, "there is a time limit: %s" % games[0].clock())
+	check(games[0].time_limit() == {"free": 600.0, "reserve": 0.0}, "and everybody has the same at first: %s" % games[0].time_limit())
 	await _check_story(players[0], games[0])
 	# Who came anew has the seat now.
 	_fine(await players[0].come_back(players[0].seat_to_keep()), "back again")

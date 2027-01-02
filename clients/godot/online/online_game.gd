@@ -535,3 +535,15 @@ func clock() -> Dictionary:
 	if beside >= 0:
 		beside = maxi(0, beside - (Time.get_ticks_msec() - client.update_at))
 	return {"seat": on, "free": maxf(0, free - gone) / 1000.0, "reserve": reserve, "beside": beside / 1000.0 if beside >= 0 else -1.0}
+
+
+## The time that everybody has at first, in seconds: {free: for each decision, reserve: for the whole game}, or nothing
+## without a limit.
+func time_limit() -> Dictionary:
+	return limit_of(client.room)
+
+
+## The time limit that is set in this room.
+static func limit_of(room: Dictionary) -> Dictionary:
+	var limit := OnlineMessage.part(OnlineMessage.part(room, "options"), "clock")
+	return {"free": float(OnlineMessage.number(limit, "free_s")), "reserve": float(OnlineMessage.number(limit, "reserve_s"))} if limit else {}
