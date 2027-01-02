@@ -102,13 +102,15 @@ async fn run(config: Config) -> Result<(), String> {
     if open && !keyed {
         println!("Everybody who can reach this computer can make rooms. --key-file changes that.");
     }
-    wait_for_the_end().await;
-    println!("Stopping, and saving all rooms");
+    if wait_for_the_end().await {
+        println!("Stopping, and saving all rooms");
+    }
     server.stop().await;
     Ok(())
 }
 
-async fn wait_for_the_end() {
+/// Returns whether anybody can still read what the server writes.
+async fn wait_for_the_end() -> bool {
     #[cfg(unix)]
     {
         use tokio::signal::unix::{signal, SignalKind};
@@ -117,17 +119,17 @@ async fn wait_for_the_end() {
                 _ = term.recv() => {}
                 _ = tokio::signal::ctrl_c() => {}
             }
-            return;
+            return true;
         }
     }
-    // Somebody closes the window. Windows then waits five seconds.
+    // Somebody closes the window. Windows then waits five seconds, and writing into a closed window would wait for ever.
     #[cfg(windows)]
     if let Ok(mut close) = tokio::signal::windows::ctrl_close() {
-        tokio::select! {
-            _ = close.recv() => {}
-            _ = tokio::signal::ctrl_c() => {}
-        }
-        return;
+        return tokio::select! {
+            _ = close.recv() => false,
+            _ = tokio::signal::ctrl_c() => true,
+        };
     }
     let _ = tokio::signal::ctrl_c().await;
+    true
 }

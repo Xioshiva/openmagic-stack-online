@@ -45,6 +45,7 @@ async function stopServer() {
   if (onWindows) console.log(powershell('-File', fileURLToPath(new URL('close-window.ps1', import.meta.url)), server))
   else process.kill(-server, 'SIGINT')
   for (let i = 0; i < 100 && serverRuns(); i++) await wait(100)
+  if (serverRuns() && onWindows) console.log(execFileSync('tasklist', ['/FI', 'IMAGENAME eq online-server.exe'], { encoding: 'utf8' }))
   assert(!serverRuns(), 'the server did not stop')
 }
 
