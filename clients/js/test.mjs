@@ -5,6 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { connect, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { Online, OnlineError, playAddress, rememberedSeat } from './online.js'
 
 const program = process.argv[2]
@@ -23,12 +24,13 @@ const data = await mkdtemp(join(tmpdir(), 'online-test-'))
 const onWindows = process.platform === 'win32'
 let server
 const serverRuns = () => { try { return process.kill(server, 0) } catch { return false } }
+const powershell = (...args) => execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', ...args], { encoding: 'utf8' }).trim()
 process.on('exit', () => { if (server && serverRuns()) process.kill(server, 'SIGKILL') })
 async function startServer() {
   const args = ['--listen', `127.0.0.1:${port}`, '--data', data, '--requests', '5000']
   if (onWindows) {
     const start = `(Start-Process -PassThru '${program}' '${args.map(a => `"${a}"`).join(' ')}').Id`
-    server = +execFileSync('powershell', ['-NoProfile', '-Command', start])
+    server = +powershell('-Command', start)
   } else {
     server = spawn(program, args, { stdio: 'ignore', detached: true }).pid
   }
@@ -40,7 +42,7 @@ async function startServer() {
   throw new Error('the server did not start')
 }
 async function stopServer() {
-  if (onWindows) execFileSync('taskkill', ['/PID', server])
+  if (onWindows) console.log(powershell('-File', fileURLToPath(new URL('close-window.ps1', import.meta.url)), server))
   else process.kill(-server, 'SIGINT')
   for (let i = 0; i < 100 && serverRuns(); i++) await wait(100)
   assert(!serverRuns(), 'the server did not stop')
