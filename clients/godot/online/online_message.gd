@@ -124,6 +124,9 @@ static func is_update(from: Dictionary) -> bool:
 		return false
 	from.can_take_back = is_on(from, "can_take_back")
 	from["match"] = _match_of(part(from, "match"), count)
+	from.after = list(from, "after").filter(_is_shown)
+	if from.after.size() != count:
+		from.after = []
 	from.merge({"decision": null})
 	if not from.get("events") is Array or not from.events.all(_is_event.bind(count)):
 		return false
@@ -150,6 +153,13 @@ static func _match_of(from: Dictionary, players: int) -> Variant:
 static func _lists_of(from: Dictionary) -> Dictionary:
 	var is_card := func(one: Variant) -> bool: return one is Array and one.size() == 2 and one[0] is String and one[1] is int and one[1] > 0
 	return {"main": list(from, "main").filter(is_card), "sideboard": list(from, "sideboard").filter(is_card)}
+
+
+## Whether this tells what a seat shows after the game: {left, shown}, and `hand` and `next` as far as this player may know.
+static func _is_shown(one: Variant) -> bool:
+	return one is Dictionary and one.get("left") is int and one.get("shown") is bool \
+		and ["hand", "next"].all(func(field: String) -> bool: return not one.has(field) or one[field] is Array and one[field].all(func(n: Variant) -> bool: return n is int)) \
+		and (not one.shown or one.has("hand") and one.has("next"))
 
 
 static func _is_event(line: Variant, players: int) -> bool:

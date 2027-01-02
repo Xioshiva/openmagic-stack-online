@@ -466,7 +466,7 @@ impl Player {
         let host = self.client.seated.as_ref().is_some_and(|s| s.seat == 0);
         let mine = u.decision.is_some();
         let choose = |revision, option| Request::Choose { revision, option, game };
-        let (what, request, codes): (&str, Request, &[ErrorCode]) = match self.dice.below(10) {
+        let (what, request, codes): (&str, Request, &[ErrorCode]) = match self.dice.below(11) {
             0 if !mine => (
                 "another player's choice",
                 choose(revision, 0),
@@ -516,6 +516,13 @@ impl Player {
                     sideboard: Some(vec![]),
                 },
                 &[Illegal, NotYourDecision, GameOver],
+            ),
+            9 if self.trial.people > 1 => (
+                "the hand of somebody else",
+                Request::ShowHand {
+                    seat: Some((u.seat.0 as usize + 1) % self.trial.people),
+                },
+                &[BadRequest],
             ),
             _ => ("another start", Request::Start {}, &[NotHost, BadRequest]),
         };

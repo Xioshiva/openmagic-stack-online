@@ -166,6 +166,7 @@ impl Reader {
             cards: self.hub.cards.db.len(),
             card_set: self.hub.config.cards.name().into(),
             key_needed: self.hub.config.key.is_some(),
+            can: CAN.map(String::from).to_vec(),
         }));
         Ok(())
     }

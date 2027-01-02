@@ -68,6 +68,7 @@ During a game:
 | `sideboard` | Between two games of a match: with which deck you play the next one, see [Matches](#matches) |
 | `look` | Send me the game again, with the events after the first `seen` (and `game`, as in `resume`) |
 | `prefs` | What the server may answer for you, see below |
+| `next_card`, `show_hand` | After a game, see [After a game](#after-a-game) |
 | `stand_in` | A bot decides for `seat` from now on: `bot` is its name, or `null` to stop that. Everybody can do it for their own seat. The host can do it for players who are not connected, or who have kept everybody waiting for two minutes, also between two games. Whoever comes back with `resume` decides for themselves again |
 
 At any time in a room:
@@ -75,6 +76,7 @@ At any time in a room:
 | Request | Meaning |
 |---|---|
 | `say` | `text` for everybody, at most 300 characters |
+| `emote` | Show everybody a feeling: `emote` is a word of 1 to 24 small letters or `_`, see [Emotes](#emotes) |
 | `voice` | How loud you are speaking right now: `level` from 0 to 1, see [VOICE.md](VOICE.md) |
 | `voice_key` | Host: give me a new key for `attach`. The old one is worth nothing from then on |
 | `signal` | Pass `data` on to the client in seat `to`, for example to set up a voice connection between the two. The server does not look into it |
@@ -87,12 +89,13 @@ At any time in a room:
 
 | Message | Meaning |
 |---|---|
-| `welcome` | `protocol`, `server` (its version), `formats` (as the engine's `formats()`: with the real cards also Standard, Modern, Brawl and so on, each with its banned cards), `bots`, `cards` (how many it knows), `card_set` (`all` with the real cards, `starter` with only the engine's own), `key_needed` (for making rooms) |
+| `welcome` | `protocol`, `server` (its version), `formats` (as the engine's `formats()`: with the real cards also Standard, Modern, Brawl and so on, each with its banned cards), `bots`, `cards` (how many it knows), `card_set` (`all` with the real cards, `starter` with only the engine's own), `key_needed` (for making rooms), `can` (what it understands that older servers do not: `emote`, and `after` for `next_card` and `show_hand`; missing if it can do nothing of that) |
 | `seated` | You have a seat: `room`, `seat`, `token`. Keep the token and show it to nobody. With it, `resume` gets you back |
 | `room` | The room as it is now, see below. Comes after every change |
 | `update` | The game as you see it. Comes after every change, and is the whole state, not a difference |
 | `done`, `error` | The answer to a request. `done` has its `id`, and after `deck` and `bot` perhaps `notes`, a list of sentences for the player |
 | `said` | `seat`, `name`, `text`, and `number`, which counts the lines of the room. After `seated` the last 30 lines come again, so leave out those whose number you have |
+| `emoted` | `seat` shows a feeling: `emote`. Everybody gets it, also whoever sent it, and nobody gets it later |
 | `voice` | `seat` speaks this loud now: `level` from 0 to 1. About yourself only if a program with `attach` said it |
 | `voice_key` | `key`: the answer to `voice_key` |
 | `signal` | `from`, `data`: what the client in that seat sent you |
@@ -137,7 +140,7 @@ At any time in a room:
 | `seats` | 2 to 6, as far as the format allows it | 4 |
 | `best_of` | 1 for single games, or 3 for best of three, see [Matches](#matches). A match is for two, so `seats` becomes 2 with it. It goes back to 1 if you ask for more seats without naming `best_of`, and in formats without sideboards, such as Commander | 1 |
 | `pace_ms` | How long a bot waits after something visible happened, 0 to 3000 | 400 |
-| `clock` | `null` for no time limit. Otherwise a player has `free_s` seconds (5 to 3600) whenever the game comes to them, and after that `reserve_s` (0 to 36000) for the whole game, anew in each game of a match. When both are used up, a bot decides that question. After the third time in a row the bot stays, until the player asks for the seat back with `stand_in` | `null` |
+| `clock` | `null` for no time limit. Otherwise a player has `free_s` seconds (5 to 3600) whenever the game comes to them, and after that `reserve_s` (0 to 36000) for the whole game, anew in each game of a match. When both are used up, the server answers that question: it passes, attacks and blocks with nothing more, or keeps the hand. Where the rules want something else, such as a target, a bot decides. Nobody ever loses a game by that alone. After the third time in a row the bot stays, until the player asks for the seat back with `stand_in` | `null` |
 | `locked` | Nobody new can join | `false` |
 
 ### update
@@ -182,6 +185,34 @@ The server does this for those who do not:
 - Bots keep their decks, and so does everybody for whom a bot decides.
 - A player who is not connected keeps the deck after three minutes. If there is a `clock`, the three minutes are for everybody.
 - Each game of a match has its own `reserve_s`. A `skip` from `prefs` ends with its game.
+
+## Emotes
+
+Short feelings that go around the table without typing. The server passes on any word, so a client ignores those that it does
+not know. These are the ones that our own clients show:
+
+| `emote` | Meaning |
+|---|---|
+| `hello` | Hello! |
+| `nice` | Nice! |
+| `thinking` | Thinking |
+| `oops` | Oops |
+| `wow` | Wow! |
+| `thanks` | Thank you |
+| `sorry` | Sorry |
+| `good_game` | Good game |
+
+Show them next to the player, as a picture or as your own words for them. Let your player mute others: that is up to the client, and nobody has to know about it.
+
+## After a game
+
+Once `view.result` is set, also between two games of a match, every update has `after`, with an entry for each seat. `{"type": "next_card"}` turns up the next card
+that you would have drawn, as often as there are cards. Only you see them, until you send `{"type": "show_hand"}`: from then on everybody
+sees your hand and the cards that you turn up. Both change nothing about the game. The details are in the engine's
+[SESSION.md](https://github.com/Xioshiva/openmagic-stack/blob/main/docs/SESSION.md), under "After the game".
+
+With `seat` you can ask the same of a bot, and anybody who played can do that. Nobody can do it for another player.
+It lasts until the next game begins.
 
 ## What the server may answer for you
 
@@ -239,6 +270,6 @@ become about eight times smaller. Browsers read them with `DecompressionStream('
 
 ## Limits
 
-50 requests a second and up to 150 at once, where `cards`, `record` and `signal` count as 5, and `deck`, `bot` and `sideboard` as 10. Chat is six lines at once and one more every two seconds; `signal` passes on 64 KB at once and 4 KB more every second. From one address, 20 new rooms or wrong codes, tokens and keys at once, and 15 more every minute. A client that reads nothing for 30
+50 requests a second and up to 150 at once, where `cards`, `record`, `signal`, `next_card` and `show_hand` count as 5, and `deck`, `bot` and `sideboard` as 10. Chat is six lines at once and one more every two seconds, and emotes are three at once and one more every four seconds; `signal` passes on 64 KB at once and 4 KB more every second. From one address, 20 new rooms or wrong codes, tokens and keys at once, and 15 more every minute. A client that reads nothing for 30
 seconds or never answers a WebSocket ping is disconnected. Its seat stays, and `resume` gets it back. A room
 without anybody in it is closed after five minutes. If the server keeps rooms on its disk, `resume` opens it again, for 30 days.

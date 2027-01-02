@@ -646,7 +646,7 @@ dependencies = [
 [[package]]
 name = "rules-bots"
 version = "0.1.0"
-source = "git+https://github.com/Xioshiva/openmagic-stack?rev=14fe583984bd26f4ec782dcc35dd1bf27b4a3072#14fe583984bd26f4ec782dcc35dd1bf27b4a3072"
+source = "git+https://github.com/Xioshiva/openmagic-stack?rev=da0f149fc05b168f9940af1032a9ff6513a0c95b#da0f149fc05b168f9940af1032a9ff6513a0c95b"
 dependencies = [
  "rules-core",
 ]
@@ -654,7 +654,7 @@ dependencies = [
 [[package]]
 name = "rules-cards"
 version = "0.1.0"
-source = "git+https://github.com/Xioshiva/openmagic-stack?rev=14fe583984bd26f4ec782dcc35dd1bf27b4a3072#14fe583984bd26f4ec782dcc35dd1bf27b4a3072"
+source = "git+https://github.com/Xioshiva/openmagic-stack?rev=da0f149fc05b168f9940af1032a9ff6513a0c95b#da0f149fc05b168f9940af1032a9ff6513a0c95b"
 dependencies = [
  "rules-core",
  "serde",
@@ -664,7 +664,7 @@ dependencies = [
 [[package]]
 name = "rules-core"
 version = "0.1.0"
-source = "git+https://github.com/Xioshiva/openmagic-stack?rev=14fe583984bd26f4ec782dcc35dd1bf27b4a3072#14fe583984bd26f4ec782dcc35dd1bf27b4a3072"
+source = "git+https://github.com/Xioshiva/openmagic-stack?rev=da0f149fc05b168f9940af1032a9ff6513a0c95b#da0f149fc05b168f9940af1032a9ff6513a0c95b"
 dependencies = [
  "serde",
  "serde_json",
@@ -673,7 +673,7 @@ dependencies = [
 [[package]]
 name = "rules-formats"
 version = "0.1.0"
-source = "git+https://github.com/Xioshiva/openmagic-stack?rev=14fe583984bd26f4ec782dcc35dd1bf27b4a3072#14fe583984bd26f4ec782dcc35dd1bf27b4a3072"
+source = "git+https://github.com/Xioshiva/openmagic-stack?rev=da0f149fc05b168f9940af1032a9ff6513a0c95b#da0f149fc05b168f9940af1032a9ff6513a0c95b"
 dependencies = [
  "rules-core",
  "serde",
@@ -683,7 +683,7 @@ dependencies = [
 [[package]]
 name = "rules-session"
 version = "0.1.0"
-source = "git+https://github.com/Xioshiva/openmagic-stack?rev=14fe583984bd26f4ec782dcc35dd1bf27b4a3072#14fe583984bd26f4ec782dcc35dd1bf27b4a3072"
+source = "git+https://github.com/Xioshiva/openmagic-stack?rev=da0f149fc05b168f9940af1032a9ff6513a0c95b#da0f149fc05b168f9940af1032a9ff6513a0c95b"
 dependencies = [
  "rules-core",
  "rules-formats",
@@ -694,7 +694,7 @@ dependencies = [
 [[package]]
 name = "rules-storage"
 version = "0.1.0"
-source = "git+https://github.com/Xioshiva/openmagic-stack?rev=14fe583984bd26f4ec782dcc35dd1bf27b4a3072#14fe583984bd26f4ec782dcc35dd1bf27b4a3072"
+source = "git+https://github.com/Xioshiva/openmagic-stack?rev=da0f149fc05b168f9940af1032a9ff6513a0c95b#da0f149fc05b168f9940af1032a9ff6513a0c95b"
 dependencies = [
  "serde",
  "serde_json",

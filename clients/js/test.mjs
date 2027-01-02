@@ -165,7 +165,7 @@ try {
     const { warn } = console
     console.warn = () => {}
     const got = []
-    for (const kind of ['room', 'update', 'said', 'voice', 'bye']) online.on(kind, m => got.push(m))
+    for (const kind of ['room', 'update', 'said', 'emoted', 'voice', 'bye']) online.on(kind, m => got.push(m))
     const seats = [{ kind: 'free' }]
     for (const m of [
       null, 7, [], {}, { type: 'constructor' }, { type: 'on' }, { type: 'later' }, { type: 'room' },
@@ -174,7 +174,9 @@ try {
       { type: 'update', game: 1, revision: 0, seat: 0, names: ['a'], events: [], seen: -1, view: { players: [] }, decision: null },
       { type: 'update', game: 1, revision: 0, seat: 0, names: ['a'], events: [], seen: 0, view: { players: [] }, decision: null,
         match: { best_of: 3, game: 1, wins: [0, 0], results: [], result: null, next: { ready: [false, false], chooser: 0 } } },
-      { type: 'said', seat: 0, name: 'x', text: { html: 1 } }, { type: 'voice', seat: 0, level: 'loud' }, { type: 'bye' },
+      { type: 'update', game: 1, revision: 0, seat: 0, names: ['a'], events: [], seen: 0, view: { players: [] }, decision: null,
+        after: [{ hand: 'all', left: 1, shown: true }] },
+      { type: 'emoted', seat: 0, emote: { html: 1 } }, { type: 'said', seat: 0, name: 'x', text: { html: 1 } }, { type: 'voice', seat: 0, level: 'loud' }, { type: 'bye' },
     ]) online.read(m)
     assert.deepEqual(got, [])
     online.read({ type: 'room', room: 'X', phase: 'lobby', options: {}, game: 0, host: 0, you: 0, seats, new_field: 1 })
@@ -256,8 +258,27 @@ try {
     for (const seat of [2, 3]) await online.request('bot', { seat, bot: online.welcome.bots[0], list: deck })
     await Promise.all([ann.getReady(), ben.getReady()])
     await online.request('start')
+    const shown = []
+    ben.online.on('emoted', m => shown.push(m))
+    assert(online.can('emote') && online.can('after') && !online.can('fly'))
+    await online.emote('nice')
+    await assert.rejects(online.emote('<b>'), { code: 'bad_request' })
+    await assert.rejects(online.showHand(), { code: 'illegal' })
     await Promise.all([ann.over(), ben.over()])
     assert.equal(online.update.names.length, 4)
+    assert.deepEqual(shown, [{ seat: 0, emote: 'nice' }])
+
+    // Afterwards they look at what would have come.
+    const after = seat => ben.online.update.after[seat]
+    const { left } = after(0)
+    await online.nextCard()
+    await until(ben.online, 'update', () => after(0).left === left - 1)
+    assert.equal(after(0).next, undefined)
+    await online.showHand()
+    await online.showHand(3)
+    await until(ben.online, 'update', () => after(3).shown)
+    assert.deepEqual([after(0).next.length, after(0).hand, after(1).shown], [1, online.update.after[0].hand, false])
+    await assert.rejects(online.showHand(1), { code: 'bad_request' })
     // And another one in the same room.
     await Promise.all([ann.getReady(), ben.getReady()])
     await online.request('start')

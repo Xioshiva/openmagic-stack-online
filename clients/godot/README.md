@@ -18,7 +18,7 @@ does not work, because Godot does not look into folders with a `project.godot` o
 | `microphone.gd`, `voice_meter.gd` | How loud the player speaks |
 | `mouth.gd`, `voices.gd` | What a mouth does with that, and one for every seat |
 
-`OnlineGame` needs `game/` of the table, from commit 5c5ee9e or later. Everything else stands for itself.
+`OnlineGame` needs `game/` of the table, as new as `game/emotes.gd` there. Everything else stands for itself.
 
 ## Use
 
@@ -37,12 +37,15 @@ await client.ask({"type": "start"})                 # the host
 
 - `ask` sends any request of the protocol and returns the answer: `type` is `done`, `error` (with `code` and `message`) or what
   was asked for. `tell` sends without an answer.
-- Signals: `room_changed`, `updated`, `said`, `voiced`, `signalled`, `failed` (an error that answers nothing), `status_changed` and
+- Signals: `room_changed`, `updated`, `said`, `emoted`, `voiced`, `signalled`, `failed` (an error that answers nothing), `status_changed` and
   `ended` (it does not come back by itself).
 - If the connection breaks, `status` is `RETURNING` and the client tries again, with longer and longer waits, up to `tries`
   times. Events are neither lost nor doubled. After `taken_over`, `removed` and `left` it stays away.
 - Lines of the chat have a `number`, so none comes twice after a lost connection. Whoever writes too fast gets the error
   `too_fast`, and the line was not said.
+- `mute(seat)` leaves out what somebody writes and feels, also when they come back, until this player leaves the room. Nobody
+  hears of it.
+- `can("emote")` and `can("after")` tell whether the server is new enough for that.
 
 ### The way back to the seat
 
@@ -74,7 +77,8 @@ From here on it is used like a `TableGame`. What the server answers for the play
 `stop_at`, `end_turn`, `auto_pay`, `skip`, full control), from the next question on. The server knows nothing of answers to triggers that ask again
 and again (`always`), nor that triggers go on the stack by themselves (`order_triggers`). It asks, and `OnlineGame` answers that
 before the player sees the question. What is on the table already stays there when a setting changes. In addition there are `clock()`, `note_about(seat)`
-("not connected", "a bot plays for them") and `let_bot_play(seat, bot)`. `problem` also says when the connection is lost.
+("not connected", "a bot plays for them") and `let_bot_play(seat, bot)`. `emote(what)` and the signal `emoted` pass through the server, and after
+the game `turn_up()` and `show_hand()` do, too. `problem` also says when the connection is lost.
 
 ## Voice
 

@@ -64,7 +64,7 @@ class Mailbox:
 
 ## Learns the cards that the journal and the table need at once. Wait for this before making an OnlineGame.
 static func prepare(with_client: OnlineClient) -> void:
-	await with_client.learn(with_client.cards.missing(with_client.update.view, with_client.events))
+	await with_client.learn(with_client.cards.missing(with_client.update.view, with_client.events, with_client.update.after))
 
 
 ## The client needs to have an `update` of a game already, see `prepare`. `kept` is what `to_keep` once said, if the
@@ -88,9 +88,12 @@ func _init(with_client: OnlineClient, kept := {}) -> void:
 	super(post, setup_of(client), times if times is Array and times else null if client.update.view.turn == 0 else [], seen)
 	if same and kept.get("answers") is Dictionary:
 		answers.read(kept.answers)
+	if same:
+		highlights.read(kept.get("biggest"))
 	client.updated.connect(_on_updated)
 	client.room_changed.connect(_on_room_changed)
 	client.status_changed.connect(_on_status_changed)
+	client.emoted.connect(_hear)
 
 
 ## What TableGame calls a setup: the format, and name and bot of every seat.
@@ -104,7 +107,7 @@ static func setup_of(with_client: OnlineClient) -> Dictionary:
 
 ## What the server does not know of this game and the player should have again, for OnlineSeat.keep.
 func to_keep() -> Dictionary:
-	return {"game": number, "part": part, "times": journal.times, "answers": answers.all, "seen": JSON.from_native(journal.seen), "events": client.seen}
+	return {"game": number, "part": part, "times": journal.times, "answers": answers.all, "seen": JSON.from_native(journal.seen), "events": client.seen, "biggest": highlights.biggest}
 
 
 # ---- Asking the server ----
@@ -186,6 +189,31 @@ func wishes() -> Dictionary:
 		"skip": {"turn": skip.turn, "step": skip.step if skip.step else null, "whatever_happens": skip.get("whatever_happens", false)} if on_the_way else null}
 
 
+## Older servers pass no feelings on.
+func has_emotes() -> bool:
+	return client.can("emote")
+
+
+## The server tells everybody, also this player. Its bots never answer.
+func emote(what: String) -> void:
+	if has_emotes() and Emotes.WORDS.has(what) and _feelings.take():
+		client.ask({"type": "emote", "emote": what})
+
+
+func is_muted(at: int) -> bool:
+	return client.is_muted(at)
+
+
+func mute(at: int, on: bool) -> void:
+	client.mute(at, on)
+
+
+## Everybody shows their own cards. Those of a bot can be asked for by anybody in the room.
+func _after(what: String, at: int) -> void:
+	ask({"type": what} if at == seat else {"type": what, "seat": at})
+	await run()
+
+
 func _tell_settings() -> void:
 	_wished_at = Time.get_ticks_msec()
 	var now := wishes()
@@ -215,13 +243,13 @@ func _on_updated(update: Dictionary) -> void:
 	if not is_about_this(update):
 		return
 	_settled = true
-	update.wanted = client.cards.missing(update.view, update.events)
+	update.wanted = client.cards.missing(update.view, update.events, update.after)
 	client.learn(update.wanted)
 	if update.anew:
 		_begin_anew(update.went_back)
 		_news.clear()
 	# Nothing new, such as after coming back. What the player plans stays.
-	if _begun and not running and not update.anew and update.events.is_empty() and update.revision == state.revision:
+	if _begun and not running and not update.anew and update.events.is_empty() and update.revision == state.revision and not update.wanted:
 		_show(update)
 		return
 	_news.append(update)
@@ -240,6 +268,7 @@ func _begin_anew(went_back: bool) -> void:
 	_had_turn.clear()
 	for one in tally:
 		one.merge({"spells": 0, "damage": 0, "mulligans": 0, "out": ""}, true)
+	highlights.begin_anew()
 
 
 func _on_room_changed(_room: Dictionary) -> void:
@@ -379,7 +408,7 @@ func concede() -> void:
 
 func close() -> void:
 	super()
-	for one: Array in [[client.updated, _on_updated], [client.room_changed, _on_room_changed], [client.status_changed, _on_status_changed]]:
+	for one: Array in [[client.updated, _on_updated], [client.room_changed, _on_room_changed], [client.status_changed, _on_status_changed], [client.emoted, _hear]]:
 		if (one[0] as Signal).is_connected(one[1]):
 			(one[0] as Signal).disconnect(one[1])
 
