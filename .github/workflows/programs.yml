@@ -42,3 +42,28 @@ jobs:
             LICENSE
             NOTICE.md
             docs/*.md
+
+  # The Discord bot needs a compiler for C and CMake, which both machines have.
+  discord:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - run: rustup default stable
+      - working-directory: discord
+        run: cargo build --release --locked
+      - shell: bash
+        working-directory: discord/target/release
+        run: ./online-discord --help
+      - uses: actions/upload-artifact@v4
+        with:
+          name: discord-${{ matrix.os }}
+          retention-days: 7
+          path: |
+            discord/target/release/online-discord
+            discord/target/release/online-discord.exe
+            discord/README.md
+            LICENSE

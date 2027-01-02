@@ -16,8 +16,7 @@ One person does all of this, usually the host of the game. The others only have 
 
 It costs nothing and takes a few minutes. You need a Discord account, and the permission "Manage Server" in the Discord server where you play.
 
-The names of pages and buttons below come from Discord's documentation of December 2026. We could not click through the pages
-ourselves, so a few may look different.
+The names of pages and buttons below come from Discord's documentation of December 2026, so a few may look different.
 
 1. Open <https://discord.com/developers/applications>, sign in, and click **New Application**. The name you choose is the bot's name, for
    example "Table ears".
@@ -27,8 +26,10 @@ ourselves, so a few may look different.
    > Listens in a voice channel while you play a card game, and tells the game server how loud each player speaks, so that the characters move
    > their mouths. Records nothing and keeps nothing. /listen starts it, /stop ends it, /seat number:0 leaves you out.
 
-3. On the page **Installation**, under **Install Link**, choose **None**, and save. You will use an address of your own.
-4. On the page **Bot**, switch **Public Bot** off, and save. Then nobody but you can add the bot to a Discord server.
+3. On the page **Installation**, under **Installation Contexts**, tick **Guild Install** only. Discord saves the page only if one of the two is
+   ticked. Under **Install Link**, choose **None**, and save. You will use an address of your own.
+4. On the page **Bot**, switch **Public Bot** off, and save. Then nobody but you can add the bot to a Discord server. This works only after
+   step 3. Leave **Requires OAuth2 Code Grant** off, or the invitation does nothing.
 5. On the same page there are three switches under "Privileged Gateway Intents": Presence, Server Members, Message Content.
    **Leave all three off.** The bot needs none of them.
 6. On the same page, under **Token**, click **Reset Token**, and copy the token. Discord shows it only this once.
@@ -38,9 +39,12 @@ somebody has seen it, click **Reset Token** again: the old one is worth nothing 
 
 Put the token into a text file, for example `token.txt`, with nothing else in it.
 
-## 2. Build the program
+## 2. Get the program
 
-There is no finished download yet. You need three things:
+Whoever hosts on Windows with our zip already has it: `online-discord.exe`, and `Start Discord bot.cmd` that starts it with your `token.txt`. Its
+`DISCORD.txt` is a short version of this page. [package/windows.py](../package/windows.py) makes that zip.
+
+To build it yourself, you need three things:
 
 | | Windows | Linux (Debian, Ubuntu) |
 |---|---|---|
@@ -81,7 +85,7 @@ Open the address that the program has printed in a browser, choose your Discord 
 **Application ID** from the page General Information:
 
 ```
-https://discord.com/oauth2/authorize?client_id=APPLICATION_ID&scope=bot+applications.commands&permissions=1051648
+https://discord.com/oauth2/authorize?client_id=APPLICATION_ID&scope=bot+applications.commands&permissions=1051648&integration_type=0
 ```
 
 The number stands for three permissions, and the bot does not need any other:
@@ -100,8 +104,8 @@ Besides that, Discord asks each bot which news it wants ("intents"). This one as
 ## 5. Play
 
 1. Everybody joins the game and the voice channel. **Ask whether the bot is all right for everybody.**
-2. The host gets a **voice key** in the game.
-3. The host is in the voice channel and types `/listen` with the code of the room and the key. Only the host sees the answer. The bot joins the
+2. The host copies the **voice key** in the game: in the 3D table with "Copy the key for Discord", in the browser under "Voice", "Key for a voice program".
+3. The host is in the voice channel, types `/listen`, and pastes all of it into `key`. Only the host sees the answer. The bot joins the
    channel and says in its chat that it listens.
 4. `/who` shows which seat belongs to whom. The bot compares the names at the table with the nickname, the display name and the user name in
    Discord; capital letters, spaces and signs do not matter. If two would fit, it does not guess.
@@ -109,7 +113,7 @@ Besides that, Discord asks each bot which news it wants ("intents"). This one as
 
 | Command | What it does | Who |
 |---|---|---|
-| `/listen room: key:` | Joins your voice channel and listens for this room | Whoever has the key |
+| `/listen key:` | Joins your voice channel and listens for the room that is in what you paste. With the key alone, give the code of the room as `room:` | Whoever has the key |
 | `/who` | Shows who belongs to which seat, and whether any sound has come yet | Everybody |
 | `/seat number:` | "This seat is mine." With `0`: "I have none, leave me out" | Everybody, for themselves |
 | `/stop` | Leaves the voice channel | Whoever started it, and everybody who may move members |

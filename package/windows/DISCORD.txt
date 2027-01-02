@@ -1,0 +1,79 @@
+OpenMagic Stack: talking with Discord
+=====================================
+
+You and your friends talk in a voice channel on Discord. A bot of yours sits
+there too, measures how loud each player speaks, and tells the game. Then
+everybody sees at the table who is talking. Only the host does what is below.
+
+
+Once: make the bot (about ten minutes, costs nothing)
+-----------------------------------------------------
+You need a Discord account and a Discord server where you may "Manage Server".
+The names of a few buttons may look different.
+
+  1. Open https://discord.com/developers/applications, sign in, and click
+     "New Application". The name you choose is the name of the bot.
+  2. Page "General Information": write into the description
+       Listens in a voice channel while we play a card game, and tells the game
+       how loud each player speaks. Records nothing and keeps nothing.
+  3. Page "Installation": tick "Guild Install" and not "User Install", choose
+     "None" under "Install Link", and save.
+  4. Page "Bot": switch "Public Bot" off, and save. Leave "Requires OAuth2 Code
+     Grant" and the three switches under "Privileged Gateway Intents" off.
+  5. Same page: click "Reset Token" and copy the token. Open Notepad, paste it,
+     and save it in this folder as token.txt, with nothing else in it.
+     The token is a password. Send it to nobody, also not to us. If somebody
+     has seen it, click "Reset Token" again.
+  6. Start the game server, and then "Start Discord bot.cmd". It says that it
+     has signed in, and shows a long address. Open that in your browser, choose
+     your Discord server, and confirm. That was the invitation.
+
+
+Each time you play
+------------------
+  1. Start the game server, and then "Start Discord bot.cmd". Leave both
+     windows open.
+  2. Everybody joins the voice channel on Discord and the room in the game.
+     Tell your friends about the bot first, see below.
+  3. Copy the voice key in the game. You have to be the one who made the room.
+       In the 3D table: "Copy the key for Discord" in the room.
+       In the browser: "Voice", "Key for a voice program", "Copy".
+     If your 3D table does not have that button yet: make the room in the
+     browser, copy the key there, join with the 3D table, and then leave the
+     room in the browser. The key stays good.
+  4. In Discord, be in the voice channel yourself. Type /listen, choose the
+     command of your bot, paste into "key", and press Enter. Only you see the
+     answer. The bot joins and says in the chat of the channel that it listens.
+  5. Type /who. It shows which player the bot has matched with which person, by
+     their names. Whoever is missing types /seat and their number from that list.
+  6. At the end: /stop, or close the window of the bot.
+
+Show the key to nobody else. After a restart of the game server, or in another
+room, copy a new one and use /listen again.
+
+
+For your friends (copy this to them)
+------------------------------------
+  We talk in the voice channel on Discord. A bot of mine sits there and hears
+  everybody. It only measures how loud you speak, so that we see in the game
+  who is talking. It records nothing and keeps nothing. If you don't want
+  that, type /seat number:0 there, and it leaves you out.
+
+
+If it does not work
+-------------------
+  "Discord does not know this token"     Get a new one: page "Bot", "Reset Token"
+  No commands when you type /            Is the window of the bot open? Did you
+                                         open the address from it? Close Discord
+                                         and open it again
+  "this key fits no voice here"          Copy a new key in the game
+  "I cannot write into the chat"         Let the bot's role see the voice channel
+                                         and send messages there
+  /who says "no sound yet"               Something may hold the sound back, such
+                                         as a VPN or a firewall (UDP)
+
+This bot has passed its tests with the real game server and with an imitation of
+Discord. It has never met Discord itself, so the first time is a test for it.
+Please tell us what the black window says if something goes wrong.
+
+More: https://github.com/Xioshiva/openmagic-stack-online/tree/main/discord
