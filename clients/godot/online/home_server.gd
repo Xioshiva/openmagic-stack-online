@@ -78,12 +78,7 @@ func follow(client: OnlineClient) -> void:
 	client.room_changed.connect(func(room: Dictionary) -> void:
 		if not has(client):
 			return
-		var others: Array[String] = []
-		for at: int in room.seats.size():
-			var one: Dictionary = room.seats[at]
-			if at != room.you and one.kind not in ["free", "bot"] and one.get("connected", true):
-				others.append(one.name)
-		guests = others
+		guests = OnlineSeat.others(client, true)
 		if room.phase == "playing":
 			OnlineSeat.keep(client, {"home": true}))
 	client.seat_lost.connect(func() -> void:

@@ -13,10 +13,20 @@ static var file := "user://online_seat.json"
 static func follow(client: OnlineClient) -> void:
 	client.room_changed.connect(func(room: Dictionary) -> void:
 		if room.phase == "playing":
-			keep(client)
+			keep(client, {"with": others(client)})
 		elif room.phase == "over":
 			forget(client))
 	client.seat_lost.connect(func() -> void: forget(client))
+
+
+## The names of the other people in the room, or only of those whose programs are connected.
+static func others(client: OnlineClient, connected := false) -> Array[String]:
+	var out: Array[String] = []
+	for at: int in client.room.seats.size():
+		var one: Dictionary = client.room.seats[at]
+		if at != client.seat and one.kind == "player" and (one.get("connected", false) or not connected):
+			out.append(one.name)
+	return out
 
 
 ## Writes down the seat of this client. What `more` holds is kept as well, until it is another seat.

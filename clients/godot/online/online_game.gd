@@ -107,9 +107,7 @@ static func setup_of(with_client: OnlineClient) -> Dictionary:
 
 ## What the server does not know of this game and the player should have again, for OnlineSeat.keep.
 func to_keep() -> Dictionary:
-	var others: Array = client.room.seats.filter(func(one: Dictionary) -> bool: return one.kind == "player").map(func(one: Dictionary) -> String: return one.name)
-	others.erase(state.names[seat])
-	return {"with": others, "game": number, "part": part, "times": journal.times, "answers": answers.all, "seen": JSON.from_native(journal.seen), "events": client.seen, "biggest": highlights.biggest}
+	return {"game": number, "part": part, "times": journal.times, "answers": answers.all, "seen": JSON.from_native(journal.seen), "events": client.seen, "biggest": highlights.biggest}
 
 
 # ---- Asking the server ----
