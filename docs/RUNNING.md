@@ -8,6 +8,9 @@ online-server --listen 0.0.0.0:7777    for everybody who can reach this computer
 It prints the address, keeps rooms in the folder `online-data`, and stops with Ctrl+C. Rooms survive that: after a new start, everybody
 comes back to their seat. `online-server --help` lists all options.
 
+A program that starts the server, as the 3D table does, adds `--stop-with-stdin` and keeps the other end of the server's standard input. When that
+closes, also because the program crashed, the server saves all rooms and stops. The line `Listening on ADDRESS` says that it is ready.
+
 With `--web FOLDER` it also hands out a web page, such as the
 [browser interface](https://github.com/Xioshiva/openmagic-stack-web). Then friends need nothing but a browser and the address.
 

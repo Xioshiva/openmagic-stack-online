@@ -2,7 +2,9 @@
 
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
+use std::ffi::OsString;
 use std::io::ErrorKind;
+use std::path::PathBuf;
 use std::time::Duration;
 use tokio::net::TcpStream;
 use tokio::time::{timeout, timeout_at, Instant};
@@ -35,6 +37,39 @@ pub fn read_key(copied: &str) -> Option<(String, String)> {
     let code: String = room.chars().take(CODE).collect();
     let fits = code.len() == CODE && code.chars().all(|c| c.is_ascii_alphanumeric()) && !key.is_empty();
     fits.then(|| (code, key.into()))
+}
+
+/// Where the 3D table on this computer leaves the same text for the bot, if its player wants that. Other people on the
+/// computer cannot read this folder. A question to the server instead would reach everybody: behind a tunnel, they all
+/// seem to be on this computer.
+fn note_of_the_table(variable: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let folder = |name| variable(name).map(PathBuf::from).filter(|f| f.is_absolute());
+    let data = if cfg!(windows) {
+        folder("APPDATA")
+    } else if cfg!(target_os = "macos") {
+        folder("HOME").map(|home| home.join("Library/Application Support"))
+    } else {
+        folder("XDG_DATA_HOME").or_else(|| folder("HOME").map(|home| home.join(".local/share")))
+    };
+    Some(data?.join("openmagic-stack").join("room-for-discord.txt"))
+}
+
+/// The room that the 3D table on this computer shows the bot, if there is one.
+pub fn room_of_the_table(server: &str) -> Option<Place> {
+    let note = note_of_the_table(|name| std::env::var_os(name))?;
+    read_note(&std::fs::read_to_string(note).ok()?, server)
+}
+
+/// `server` is for a note without an address.
+fn read_note(text: &str, server: &str) -> Option<Place> {
+    let (room, key) = read_key(text)?;
+    let line = |l: &str| l.trim().strip_prefix("Server:").map(|url| url.trim().to_string());
+    let url = text.lines().find_map(line).filter(|url| !url.is_empty());
+    Some(Place {
+        url: address(url.as_deref().unwrap_or(server)),
+        room,
+        key,
+    })
 }
 
 /// Somebody in `seat` speaks this loud now, from 0 to 1.
@@ -312,6 +347,22 @@ mod tests {
         ] {
             assert_eq!(read_key(other), None, "{other}");
         }
+    }
+
+    #[test]
+    fn the_table_leaves_a_note() {
+        let read = |text| read_note(text, "ws://127.0.0.1:7777/play").map(|p| (p.url, p.room, p.key));
+        let at = |url: &str| Some((url.to_string(), "KXP7QD".to_string(), "3f9a".to_string()));
+        let note = "Server: ws://127.0.0.1:7801/play\r\nRoom: KXP7QD\r\nKey: 3f9a\r\n";
+        assert_eq!(read(note), at("ws://127.0.0.1:7801/play"));
+        assert_eq!(read("Room: KXP7QD\nKey: 3f9a"), at("ws://127.0.0.1:7777/play"));
+        assert_eq!(read("Server: ws://127.0.0.1:7801/play"), None);
+
+        let root = if cfg!(windows) { "C:\\somebody" } else { "/somebody" };
+        let found = note_of_the_table(|_| Some(root.into())).unwrap();
+        assert!(found.starts_with(root) && found.ends_with("openmagic-stack/room-for-discord.txt"));
+        assert_eq!(note_of_the_table(|_| Some("".into())), None);
+        assert_eq!(note_of_the_table(|_| None), None);
     }
 
     #[test]

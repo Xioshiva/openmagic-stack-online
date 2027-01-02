@@ -2,7 +2,7 @@
 
 use online_discord::ears::Ears;
 use online_discord::matching::Person;
-use online_discord::server::{read_key, Place};
+use online_discord::server::{read_key, room_of_the_table, Place};
 use online_discord::sound::Sounds;
 use serenity::all::{
     async_trait, ChannelId, CommandInteraction, CommandOptionType, Context, CreateAllowedMentions, CreateCommand,
@@ -102,7 +102,10 @@ fn commands() -> Vec<CreateCommand> {
     vec![
         CreateCommand::new("listen")
             .description("Listen in your voice channel, so that the characters at the table move their mouths")
-            .add_option(text("key", "Paste what the game copies for the host").required(true))
+            .add_option(text(
+                "key",
+                "Paste what the game copies for the host. Not needed if your 3D table shows me the room",
+            ))
             .add_option(text("room", "The code of the room, only if you have the key alone")),
         CreateCommand::new("seat")
             .description("Say which seat at the table is yours, if the bot does not find out by your name")
@@ -167,6 +170,8 @@ impl EventHandler for Bot {
 /// What the caller gets to read: that it worked, or why not.
 type Answer = Result<String, String>;
 
+const HOW_TO_GET_A_KEY: &str = "In the room of the game, its host clicks \"Copy the key for Discord\", \
+    or \"Key for Discord\" and \"Copy\" in the browser. Paste all of that into `key`.";
 const NOT_HERE: &str = "I do not listen in this Discord server at the moment. Start me with `/listen`.";
 
 impl Bot {
@@ -182,7 +187,7 @@ impl Bot {
         let starter = command.user.id;
         let channel =
             channel_of(context, guild, starter).ok_or("Join a voice channel first, and then call me again.")?;
-        let place = self.place(command)?;
+        let place = self.place(context, command).await?;
         // Nobody else comes in between until this is done.
         let mut tables = self.tables.lock().await;
         if let Some(old) = tables.get(&guild) {
@@ -222,7 +227,7 @@ impl Bot {
         Ok("I am listening. `/who` shows whom I have matched with a seat, and `/stop` ends it.".into())
     }
 
-    fn place(&self, command: &CommandInteraction) -> Result<Place, String> {
+    async fn place(&self, context: &Context, command: &CommandInteraction) -> Result<Place, String> {
         let (url, mut room, mut key) = (self.server.to_string(), String::new(), String::new());
         for option in command.data.options() {
             match (option.name, option.value) {
@@ -234,12 +239,20 @@ impl Bot {
         if let Some(both) = read_key(&key) {
             (room, key) = both;
         }
-        match room.is_empty() {
-            true => Err("What you pasted has no room in it. In the room of the game, its host clicks \"Copy the key for Discord\", \
-                 or \"Key for Discord\" and \"Copy\" in the browser. Paste all of that into `key`."
-                .into()),
-            false => Ok(Place { url, room, key }),
+        if !room.is_empty() && !key.is_empty() {
+            return Ok(Place { url, room, key });
         }
+        if !key.is_empty() {
+            return Err(format!("What you pasted has no room in it. {HOW_TO_GET_A_KEY}"));
+        }
+        // The note is for the person at this computer, and nobody else in Discord may use it.
+        if !owns_the_bot(context, command.user.id).await {
+            return Err(format!(
+                "The host of the game shows me the room with a key. {HOW_TO_GET_A_KEY}"
+            ));
+        }
+        room_of_the_table(&url)
+            .ok_or_else(|| format!("No 3D table on my computer shows me a room at the moment. {HOW_TO_GET_A_KEY}"))
     }
 
     async fn join(&self, guild: GuildId, channel: ChannelId, hearing: Hearing) -> songbird::error::JoinResult<()> {
@@ -432,6 +445,15 @@ fn greeting(starter: UserId) -> String {
         starter.mention(),
         starter.mention()
     )
+}
+
+/// Whether the bot is this person's own, or their team's.
+async fn owns_the_bot(context: &Context, user: UserId) -> bool {
+    let Ok(about) = context.http.get_current_application_info().await else {
+        return false;
+    };
+    let in_team = about.team.is_some_and(|t| t.members.iter().any(|m| m.user.id == user));
+    in_team || about.owner.is_some_and(|o| o.id == user)
 }
 
 fn may_stop(table: &Table, command: &CommandInteraction) -> Result<(), String> {

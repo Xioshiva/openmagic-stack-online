@@ -406,6 +406,44 @@ try {
     for (const p of [ann, ben]) p.online.close()
   })
 
+  // The 3D table does this. Here the program that started the server crashes, and nobody is left to read what it says.
+  await step('a server that another program starts', async () => {
+    const at = port + 100
+    const folder = await mkdtemp(join(tmpdir(), 'online-test-'))
+    const start = async () => {
+      const started = spawn(program, ['--listen', `127.0.0.1:${at}`, '--data', folder, '--requests', '5000', '--stop-with-stdin'])
+      process.on('exit', () => started.kill('SIGKILL'))
+      for await (const text of started.stdout.iterator({ destroyOnReturn: false })) if (`${text}`.includes(`Listening on 127.0.0.1:${at}`)) break
+      return started
+    }
+    const ends = started => new Promise((resolve, reject) => {
+      started.once('exit', resolve)
+      setTimeout(reject, 20000, new Error('the server did not stop')).unref()
+      for (const pipe of [started.stdin, started.stdout, started.stderr]) pipe.destroy()
+    })
+    const first = await start()
+    const [ann, ben] = [new Player('Ann', { at, every: 5 }), new Player('Ben', { at, every: 5 })]
+    const { online } = ann
+    await online.create('Ann', small)
+    await ben.online.join(online.seat.room, 'Ben')
+    await Promise.all([ann.getReady(), ben.getReady()])
+    await online.request('start')
+    await until(online, 'update', () => online.update?.view.turn > 4)
+    ann.paused = ben.paused = true
+    await wait(200)
+    assert.equal(await ends(first), 0)
+    await until(online, 'status', () => online.status.state === 'waiting')
+    const second = await start()
+    // `goOn` notices if anything of the game is lost.
+    await Promise.all([ann, ben].map(p => until(p.online, 'status', () => p.online.connected)))
+    ann.paused = ben.paused = false
+    await Promise.all([ann.decide(), ben.decide()])
+    await Promise.all([ann.over(), ben.over()])
+    for (const p of [ann, ben]) p.online.close()
+    assert.equal(await ends(second), 0)
+    await rm(folder, { recursive: true, force: true, maxRetries: 5 })
+  })
+
   await step('a program that tells who speaks', async () => {
     const online = new Online(`127.0.0.1:${port}`)
     await online.create('Ann', small)

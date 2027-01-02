@@ -4,6 +4,15 @@
 //! client <-WebSocket-> connection.rs <-> hub.rs <-> worker.rs <-pipe-> a room in its own process
 //! ```
 
+/// Like `eprintln!`, which panics if nobody can read it any more: a closed window, or a program that started the server and crashed.
+#[macro_export]
+macro_rules! note {
+    ($($text:tt)*) => {{
+        use std::io::Write;
+        let _ = writeln!(std::io::stderr(), $($text)*);
+    }};
+}
+
 mod config;
 mod connection;
 mod http;

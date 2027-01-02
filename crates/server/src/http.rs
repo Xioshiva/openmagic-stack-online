@@ -96,7 +96,7 @@ pub async fn serve(config: Config) -> Result<Server, String> {
                 _ = stopped.changed() => break,
                 _ = tidy.tick() => if let Some(store) = hub.store() {
                     if let Err(e) = store.tidy_up().await {
-                        eprintln!("old rooms could not be deleted: {e}");
+                        crate::note!("old rooms could not be deleted: {e}");
                     }
                 }
             }

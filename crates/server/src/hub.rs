@@ -150,7 +150,7 @@ impl Hub {
             return Err(no_room());
         };
         let text = store.load(code).await.map_err(|e| {
-            eprintln!("a saved room could not be read: {e}");
+            crate::note!("a saved room could not be read: {e}");
             no_room()
         })?;
         let text = text.ok_or_else(no_room)?;
@@ -172,7 +172,7 @@ impl Hub {
 
     fn open(self: &Arc<Self>, code: &str, open: Open, first: Option<Waiting>) -> Result<Way, Failure> {
         let worker = worker::start(&self.config.rooms, self.config.cards, &self.cards, open).map_err(|e| {
-            eprintln!("a room did not start: {e}");
+            crate::note!("a room did not start: {e}");
             Failure::new(ErrorCode::Full, "the server could not open a room")
         })?;
         let (way, inputs) = mpsc::channel(256);
@@ -204,7 +204,7 @@ impl Hub {
             }
         };
         if timeout(Duration::from_secs(15), all_gone).await.is_err() {
-            eprintln!("some rooms did not stop in time");
+            crate::note!("some rooms did not stop in time");
         }
     }
 }
@@ -230,7 +230,7 @@ impl RoomTask {
         self.hub.rooms.lock().await.remove(&self.code);
         inputs.close();
         if !ended {
-            eprintln!("a room stopped working and was closed");
+            crate::note!("a room stopped working and was closed");
             let message = "this room stopped working; try to come back to your seat";
             for (_, outbox) in self.guests.drain() {
                 let _ = outbox.tx.send(Out::Close(Goodbye::Broken, message.into()));
@@ -251,7 +251,7 @@ impl RoomTask {
                     Some(Output::End { forget }) => {
                         if let Some(store) = self.hub.store().filter(|_| forget) {
                             if let Err(e) = store.forget(&self.code).await {
-                                eprintln!("a room could not be deleted: {e}");
+                                crate::note!("a room could not be deleted: {e}");
                             }
                         }
                         return true;
@@ -333,7 +333,7 @@ impl RoomTask {
             Output::Save { text } => {
                 if let Some(store) = self.hub.store() {
                     if let Err(e) = store.save(&self.code, text).await {
-                        eprintln!("a room could not be saved: {e}");
+                        crate::note!("a room could not be saved: {e}");
                     }
                 }
             }

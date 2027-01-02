@@ -116,6 +116,7 @@ Besides that, Discord asks each bot which news it wants ("intents"). This one as
 | Command | What it does | Who |
 |---|---|---|
 | `/listen key:` | Joins your voice channel and listens for the room that is in what you paste. With the key alone, give the code of the room as `room:` | Whoever has the key |
+| `/listen` | The same without a key, if a program on the bot's computer leaves the text with the room and the key in the file `openmagic-stack/room-for-discord.txt` of your data folder (`%APPDATA%` on Windows, `~/.local/share` on Linux). A line `Server:` with the address can come before it | The owner of the bot |
 | `/who` | Shows who belongs to which seat, and whether any sound has come yet | Everybody |
 | `/seat number:` | "This seat is mine." With `0`: "I have none, leave me out" | Everybody, for themselves |
 | `/stop` | Leaves the voice channel | Whoever started it, and everybody who may move members |
@@ -142,7 +143,7 @@ What it does with voices:
 - To the game server it sends the number of the seat and a level from 0 to 1, at most eight times a second. The server passes that on to
   the players at the table, and does not keep it.
 - In the memory of the program is only who is in the voice channels, as Discord tells it, and while it listens, who has which seat. When the program ends, that is gone.
-- It writes no files, and prints neither names of players nor who said something and when.
+- It writes no files, reads no others than the two named here, for its token and the room, and prints neither names of players nor who said something and when.
 - Whoever does not want to be measured types `/seat number:0`, or leaves the channel.
 
 For Discord you are the developer of your bot, so [Discord's terms for developers](https://support-dev.discord.com/hc/en-us/articles/8562894815383-Discord-Developer-Terms-of-Service)
