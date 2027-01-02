@@ -136,6 +136,12 @@ fn in_process(program: &std::path::Path, memory_mb: u64, set: CardSet, open: Ope
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit());
+    // Ctrl+C and the closing of the window reach every program in it. The server then lets the rooms save their games first, so
+    // they must not hear of it themselves. When the server is gone, their input ends, and so do they.
+    #[cfg(unix)]
+    command.process_group(0);
+    #[cfg(windows)]
+    command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
     let mut child = command.spawn().map_err(|e| format!("{}: {e}", program.display()))?;
     let mut stdin = child.stdin.take().expect("it is piped");
     let mut lines = BufReader::new(child.stdout.take().expect("it is piped")).lines();

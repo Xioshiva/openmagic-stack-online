@@ -120,5 +120,14 @@ async fn wait_for_the_end() {
             return;
         }
     }
+    // Somebody closes the window. Windows then waits five seconds.
+    #[cfg(windows)]
+    if let Ok(mut close) = tokio::signal::windows::ctrl_close() {
+        tokio::select! {
+            _ = close.recv() => {}
+            _ = tokio::signal::ctrl_c() => {}
+        }
+        return;
+    }
     let _ = tokio::signal::ctrl_c().await;
 }

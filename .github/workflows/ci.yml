@@ -26,8 +26,8 @@ jobs:
       - run: rustup default stable
       - run: cargo test --workspace --locked
       # The client for browsers and Node, on the server that the tests have built.
-      - if: runner.os == 'Linux'
-        run: node clients/js/test.mjs "$PWD/target/debug/online-server"
+      - shell: bash
+        run: node clients/js/test.mjs "$PWD/target/debug/online-server${{ runner.os == 'Windows' && '.exe' || '' }}"
   # A package of its own, with Discord's libraries. Nothing here connects to Discord.
   discord:
     strategy:

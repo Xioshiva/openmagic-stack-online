@@ -1,7 +1,6 @@
 // Starts a server and plays on it: node clients/js/test.mjs PATH_TO_SERVER
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
-import { once } from 'node:events'
+import { execFileSync, spawn } from 'node:child_process'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { connect, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -19,9 +18,20 @@ const deck = '16 Forest\n14 Timber Bear\n10 Trampling Boar'
 const small = { format: 'open', seats: 2, pace_ms: 0 }
 
 const data = await mkdtemp(join(tmpdir(), 'online-test-'))
+// The server runs as if somebody had opened it in a window of its own, and stops as if they closed that window or
+// pressed Ctrl+C in it. Its rooms are other programs in the same window.
+const onWindows = process.platform === 'win32'
 let server
+const serverRuns = () => { try { return process.kill(server, 0) } catch { return false } }
+process.on('exit', () => { if (server && serverRuns()) process.kill(server, 'SIGKILL') })
 async function startServer() {
-  server = spawn(program, ['--listen', `127.0.0.1:${port}`, '--data', data, '--requests', '5000'], { stdio: 'ignore' })
+  const args = ['--listen', `127.0.0.1:${port}`, '--data', data, '--requests', '5000']
+  if (onWindows) {
+    const start = `(Start-Process -PassThru '${program}' '${args.map(a => `"${a}"`).join(' ')}').Id`
+    server = +execFileSync('powershell', ['-NoProfile', '-Command', start])
+  } else {
+    server = spawn(program, args, { stdio: 'ignore', detached: true }).pid
+  }
   for (let i = 0; i < 100; i++) {
     const ok = await fetch(`http://127.0.0.1:${port}/health`).then(r => r.ok, () => false)
     if (ok) return
@@ -30,9 +40,10 @@ async function startServer() {
   throw new Error('the server did not start')
 }
 async function stopServer() {
-  const gone = once(server, 'exit')
-  server.kill('SIGTERM')
-  await gone
+  if (onWindows) execFileSync('taskkill', ['/PID', server])
+  else process.kill(-server, 'SIGINT')
+  for (let i = 0; i < 100 && serverRuns(); i++) await wait(100)
+  assert(!serverRuns(), 'the server did not stop')
 }
 
 /** A way to the server that can be cut like a cable. */
@@ -448,6 +459,6 @@ try {
 } finally {
   proxy.close()
   cut()
-  server?.kill('SIGKILL')
+  if (serverRuns()) await stopServer()
   await rm(data, { recursive: true, force: true })
 }
