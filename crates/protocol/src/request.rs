@@ -69,9 +69,15 @@ pub enum Request {
         name: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         figure: Option<String>,
+        /// What the deck is called, for the players to read.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        deck: String,
     },
     Figure {
         figure: Option<String>,
+    },
+    Name {
+        name: String,
     },
     Free {
         seat: usize,

@@ -66,7 +66,7 @@ fn work(cards: Cards, random: Random, open: Open, input: Receiver<Input>, mut ou
         } => Room::create(cards, random, now(), code, conn, id, who, options),
         Open::Load { text } => {
             let broken = |e: String| {
-                eprintln!("a saved room cannot go on: {e}");
+                crate::note!("a saved room cannot go on: {e}");
                 Failure::new(online_protocol::ErrorCode::Broken, e)
             };
             Saved::read(&text)
@@ -163,7 +163,7 @@ fn in_process(program: &std::path::Path, memory_mb: u64, set: CardSet, open: Ope
     tokio::spawn(async move {
         while let Ok(Some(line)) = lines.next_line().await {
             let Ok(o) = serde_json::from_str(&line) else {
-                eprintln!("a room said something odd");
+                crate::note!("a room said something odd");
                 return;
             };
             if to_hub.send(o).await.is_err() {

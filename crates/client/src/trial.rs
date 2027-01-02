@@ -135,6 +135,7 @@ fn one_game(trial: &Trial, db: &Arc<CardDb>, seed: u64) -> Result<Report, String
             list: deck(seat),
             name: None,
             figure: None,
+            deck: String::new(),
         };
         people[0].ask(bot).map_err(words)?;
     }

@@ -656,11 +656,12 @@ impl Room {
                 list,
                 name,
                 figure,
+                deck,
             } => self.set_bot(
                 seat,
                 at,
                 bot,
-                &list,
+                (&list, &deck),
                 Who {
                     name: name.unwrap_or_default(),
                     figure,
@@ -672,6 +673,7 @@ impl Room {
                 self.show();
                 Ok(())
             }
+            Request::Name { name } => self.set_name(seat, &name),
             Request::Free { seat: at } => self.free(seat, at),
             Request::Start {} => self.start(seat),
             Request::Choose { revision, option, game } => {
@@ -877,6 +879,18 @@ impl Room {
         Ok(())
     }
 
+    fn set_name(&mut self, seat: usize, name: &str) -> Outcome {
+        self.must_wait()?;
+        let Some(name) = clean_name(name) else {
+            return fail(ErrorCode::BadRequest, "you need a name");
+        };
+        // Their old name is free from now on, also for themselves.
+        self.player(seat).name.clear();
+        self.player(seat).name = self.unused(name);
+        self.show();
+        Ok(())
+    }
+
     fn set_ready(&mut self, seat: usize, ready: bool) -> Outcome {
         self.must_wait()?;
         if ready {
@@ -891,7 +905,7 @@ impl Room {
         Ok(())
     }
 
-    fn set_bot(&mut self, seat: usize, at: usize, bot: String, list: &str, who: Who) -> Outcome {
+    fn set_bot(&mut self, seat: usize, at: usize, bot: String, (list, called): (&str, &str), who: Who) -> Outcome {
         self.must_host(seat)?;
         self.must_wait()?;
         must_be_bot(&bot)?;
@@ -910,7 +924,7 @@ impl Room {
             figure: figure(who.figure).or(old_figure),
             bot,
             deck: OwnDeck {
-                name: String::new(),
+                name: clean(called, 40).unwrap_or_default(),
                 deck,
             },
         };

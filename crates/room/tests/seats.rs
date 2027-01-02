@@ -75,6 +75,7 @@ fn the_lobby() {
             list: SMALL.into(),
             name: None,
             figure: None,
+            deck: String::new(),
         },
     ] {
         assert_eq!(t.ask(2, request), Err(ErrorCode::NotHost));
@@ -110,7 +111,8 @@ fn the_lobby() {
                 bot: "genius".into(),
                 list: SMALL.into(),
                 name: None,
-                figure: None
+                figure: None,
+                deck: String::new(),
             }
         ),
         Err(ErrorCode::BadRequest)
@@ -123,7 +125,8 @@ fn the_lobby() {
                 bot: "rules".into(),
                 list: SMALL.into(),
                 name: None,
-                figure: None
+                figure: None,
+                deck: String::new(),
             }
         ),
         Err(ErrorCode::NoSeat)
@@ -731,8 +734,46 @@ fn characters() {
         list: SMALL.into(),
         name: None,
         figure: figure.map(str::to_string),
+        deck: String::new(),
     };
     t.ask(1, bot(Some("fox"))).unwrap();
     t.ask(1, bot(None)).unwrap();
     assert_eq!(figure(&t, 1).as_deref(), Some("fox"), "a new deck keeps the rest");
+}
+
+#[test]
+fn names_and_decks_of_bots() {
+    let mut t = Table::new(17, options("open", 3));
+    let seat = |t: &Table, seat: usize| match &t[1].room.as_ref().unwrap().seats[seat] {
+        SeatView::Player { name, .. } => (name.clone(), String::new()),
+        SeatView::Bot { name, deck, .. } => (name.clone(), deck.as_ref().unwrap().name.clone()),
+        SeatView::Free => Default::default(),
+    };
+    let name = |name: &str| Request::Name { name: name.into() };
+    let old = seat(&t, 0).0;
+    t.join(2, "Ben").unwrap();
+    t.ask(2, name(&old.to_uppercase())).unwrap();
+    assert_eq!(
+        seat(&t, 1).0,
+        format!("{} 2", old.to_uppercase()),
+        "somebody has that name already"
+    );
+    t.ask(2, name("Mia")).unwrap();
+    t.ask(2, name("  mia ")).unwrap();
+    assert_eq!(seat(&t, 1).0, "mia", "their own name is not taken");
+    assert_eq!(t.ask(2, name("  ")), Err(ErrorCode::BadRequest));
+    assert_eq!(seat(&t, 1).0, "mia");
+
+    let bot = |deck: &str| Request::Bot {
+        seat: 2,
+        bot: "rules".into(),
+        list: SMALL.into(),
+        name: None,
+        figure: None,
+        deck: deck.into(),
+    };
+    t.ask(1, bot("Blue: spells and drakes")).unwrap();
+    assert_eq!(seat(&t, 2), ("Bot".into(), "Blue: spells and drakes".into()));
+    t.ask(1, bot("")).unwrap();
+    assert_eq!(seat(&t, 2).1, "", "another deck does not keep the name of the old one");
 }

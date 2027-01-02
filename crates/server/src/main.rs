@@ -18,11 +18,15 @@ online-server [OPTIONS]      run a game server
   --room-memory MEGABYTES   what one room may use (1024)
   --behind-proxy          take addresses from X-Forwarded-For. Only behind a proxy!
   --origin URL            only web pages from there may connect; can be given more than once
+  --stop-with-stdin       save all rooms and stop when the standard input ends. For programs
+                          that start the server: it then also stops if they crash
 
 docs/RUNNING.md explains how to play with friends over the internet.
 ";
 
-fn options() -> Result<Option<Config>, String> {
+/// What to serve, and whether the end of the standard input stops it.
+fn options() -> Result<Option<(Config, bool)>, String> {
+    let mut with_stdin = false;
     let mut c = Config {
         data: Some("online-data".into()),
         ..Config::default()
@@ -55,13 +59,14 @@ fn options() -> Result<Option<Config>, String> {
             "--room-memory" => memory_mb = number(value()?)? as u64,
             "--behind-proxy" => c.behind_proxy = true,
             "--origin" => c.origins.push(value()?.trim_end_matches('/').into()),
+            "--stop-with-stdin" => with_stdin = true,
             "--help" | "-h" => return Ok(None),
             _ => return Err(format!("unknown option {arg}, see --help")),
         }
     }
     let program = std::env::current_exe().map_err(|e| e.to_string())?;
     c.rooms = Rooms::Processes { program, memory_mb };
-    Ok(Some(c))
+    Ok(Some((c, with_stdin)))
 }
 
 /// This program also runs the rooms, see `worker.rs`.
@@ -75,19 +80,19 @@ fn room() -> Option<Result<(), String>> {
         return Some(Err("the server starts rooms by itself".into()));
     };
     if let Err(e) = limit_memory(memory) {
-        eprintln!("a room runs without a limit for its memory: {e}");
+        online_server::note!("a room runs without a limit for its memory: {e}");
     }
     Some(run_room(cards))
 }
 
 fn main() {
     let done = room().unwrap_or_else(|| {
-        let Some(config) = options()? else {
+        let Some((config, with_stdin)) = options()? else {
             print!("{HELP}");
             return Ok(());
         };
         let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
-        runtime.block_on(run(config))
+        runtime.block_on(run(config, with_stdin))
     });
     if let Err(e) = done {
         eprintln!("{e}");
@@ -95,18 +100,32 @@ fn main() {
     }
 }
 
-async fn run(config: Config) -> Result<(), String> {
+async fn run(config: Config, with_stdin: bool) -> Result<(), String> {
     let (open, keyed) = (!config.listen.ip().is_loopback(), config.key.is_some());
     let server = serve(config).await?;
     println!("Listening on {}", server.address);
     if open && !keyed {
         println!("Everybody who can reach this computer can make rooms. --key-file changes that.");
     }
-    if wait_for_the_end().await {
+    let heard = tokio::select! {
+        heard = wait_for_the_end() => heard,
+        () = end_of_stdin(), if with_stdin => false,
+    };
+    if heard {
         println!("Stopping, and saving all rooms");
     }
     server.stop().await;
     Ok(())
+}
+
+/// The thread is not one of the runtime's, which would wait for it at the end.
+async fn end_of_stdin() {
+    let (ended, end) = tokio::sync::oneshot::channel();
+    std::thread::spawn(move || {
+        let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+        let _ = ended.send(());
+    });
+    let _ = end.await;
 }
 
 /// Returns whether anybody can still read what the server writes.

@@ -33,7 +33,7 @@ pub const MAX_CARDS: usize = 200;
 /// Attackers or blocks in one `foresee_fight` request.
 pub const MAX_PLAN: usize = 1000;
 /// What this server understands beyond the first version of the protocol, for `welcome.can`.
-pub const CAN: [&str; 4] = ["emote", "after", "payment", "foresee_fight"];
+pub const CAN: [&str; 6] = ["emote", "after", "payment", "foresee_fight", "name", "bot_deck"];
 /// Longer messages are compressed for clients that want it.
 pub const GZIP_FROM: usize = 1024;
 

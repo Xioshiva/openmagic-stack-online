@@ -349,6 +349,7 @@ impl Table {
                 list,
                 name: None,
                 figure: None,
+                deck: String::new(),
             },
         )
         .unwrap();
