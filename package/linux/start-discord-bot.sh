@@ -34,6 +34,7 @@ if [ -z "$port" ]; then
 fi
 if [ -z "$port" ]; then
     echo "  No game server is running on this computer. Start the server first, and then this again."
+    echo "  If one is running all the same, name its port: ./start-discord-bot.sh 7777"
     exit 1
 fi
 echo "  It uses the game server on port $port of this computer."
