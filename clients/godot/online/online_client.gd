@@ -319,6 +319,17 @@ func record() -> String:
 	return _record
 
 
+## Between two games of a match: plays the next one with these lists, {main, sideboard} as in `update.match.next.deck`, or
+## without them with the same deck as before.
+func sideboard(lists := {}) -> Dictionary:
+	return await ask({"type": "sideboard", "main": lists.main, "sideboard": lists.sideboard} if lists else {"type": "sideboard"})
+
+
+## Which game of a match this update is about, from 1 on. 1 for a single game.
+static func part_of(an_update: Dictionary) -> int:
+	return an_update["match"].game if an_update.get("match") else 1
+
+
 ## A new key for a program that hears the players somewhere else and says who speaks, such as a bot in a voice chat, or "".
 ## Only for the host. A program with an older key has to go.
 func voice_key() -> String:
@@ -526,6 +537,10 @@ func _take_update(now: Dictionary) -> void:
 		_forget_game()
 		_anew = NO
 	var first: int = now.seen - now.events.size()
+	# The events of the earlier games of a match are counted, but they do not come again.
+	if now.get("match") and _anew != ASKED and (not update or part_of(update) != part_of(now)):
+		events = []
+		seen = maxi(seen, first)
 	# Either the server left out old events because there are too many, or it counted those of another game. If it has
 	# fewer than we do, it lost the last moments of the game. So all of it once more.
 	if _anew == NO and (first > seen or now.seen < seen):

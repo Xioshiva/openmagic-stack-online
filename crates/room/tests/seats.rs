@@ -370,7 +370,8 @@ fn the_clock() {
         ClockView {
             seat: Some(seat),
             free_ms: 10_000,
-            reserve_ms: vec![60_000; 2]
+            reserve_ms: vec![60_000; 2],
+            sideboard_ms: None,
         }
     );
     t.wait(15_000);

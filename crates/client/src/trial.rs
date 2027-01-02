@@ -5,7 +5,8 @@
 
 use crate::*;
 use rules_core::CardDb;
-use rules_session::{Record, Session};
+use rules_formats::DeckRules;
+use rules_session::{Action, Match, Record};
 use std::sync::mpsc::channel;
 use std::sync::Arc;
 
@@ -19,6 +20,8 @@ pub struct Trial {
     /// Computer players of the server.
     pub bots: usize,
     pub format: String,
+    /// Games in a match, 1 for single ones.
+    pub best_of: u32,
     /// Dealt out in turn.
     pub decks: Vec<String>,
     /// After so many own decisions, a player lets a bot of the server go on.
@@ -33,6 +36,8 @@ pub struct Trial {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Report {
     pub games: usize,
+    /// How often somebody changed their deck between two games.
+    pub changes: usize,
     pub decisions: usize,
     pub updates: usize,
     pub losses: usize,
@@ -47,6 +52,7 @@ pub struct Report {
 impl Report {
     fn add(&mut self, o: Report) {
         self.games += o.games;
+        self.changes += o.changes;
         self.decisions += o.decisions;
         self.updates += o.updates;
         self.losses += o.losses;
@@ -75,10 +81,11 @@ impl Dice {
     }
 }
 
-/// What one player remembers of a game.
+/// What one player remembers of a game or match.
 #[derive(Default)]
 struct Memory {
-    log: Vec<Line>,
+    /// What happened in each game.
+    logs: Vec<Vec<Line>>,
     pictures: Vec<(usize, PlayerView)>,
 }
 
@@ -102,6 +109,7 @@ fn one_game(trial: &Trial, db: &Arc<CardDb>, seed: u64) -> Result<Report, String
     let options = Options {
         format: trial.format.clone(),
         seats: trial.people + trial.bots,
+        best_of: trial.best_of,
         pace_ms: 0,
         ..Options::default()
     };
@@ -147,9 +155,12 @@ fn one_game(trial: &Trial, db: &Arc<CardDb>, seed: u64) -> Result<Report, String
 
     let record = record(&mut played[0].0)?;
     let memories: Vec<&Memory> = played.iter().map(|p| &p.1).collect();
-    let compared = compare(db, &record, &memories)?;
+    // Those of the server come without their pools of cards.
+    let mut formats = rules_formats::formats(rules_cards::MAGIC_FORMATS, rules_cards::MAGIC_POOLS)?;
+    formats.extend(played[0].0.welcome.formats.iter().cloned());
+    let compared = compare(db, &formats, &record, &memories)?;
     let mut report = Report {
-        games: 1,
+        games: memories[0].logs.len(),
         compared,
         ..Report::default()
     };
@@ -177,32 +188,49 @@ fn record(client: &mut Client) -> Result<Record, String> {
 
 /// Plays the record again and looks at it from every seat. Returns how many
 /// pictures were the same.
-fn compare(db: &Arc<CardDb>, record: &Record, people: &[&Memory]) -> Result<usize, String> {
+fn compare(db: &Arc<CardDb>, formats: &[DeckRules], record: &Record, people: &[&Memory]) -> Result<usize, String> {
     let mut wanted: Vec<(usize, usize, &PlayerView)> = vec![];
     for (seat, m) in people.iter().enumerate() {
         wanted.extend(m.pictures.iter().map(|(revision, view)| (*revision, seat, view)));
     }
     wanted.sort_by_key(|w| w.0);
-    let mut game = Session::from_record(
-        db.clone(),
-        &Record {
-            actions: vec![],
-            summary: None,
-            ..record.clone()
-        },
-    )?;
+    let open = |record: &Record| {
+        let format = |id: &str| formats.iter().find(|f| f.id == id).cloned();
+        Match::from_record(db.clone(), record, |id| Some(Arc::new(format(id)?)))
+    };
+    let mut game = open(&Record {
+        actions: vec![],
+        summary: None,
+        ..record.clone()
+    })?;
     let mut actions = record.actions.iter();
+    // What everybody should have read in each game.
+    let mut logs: Vec<Vec<Vec<Option<String>>>> = vec![vec![]; people.len()];
+    let read = |game: &Match, logs: &mut Vec<Vec<Vec<Option<String>>>>| {
+        for (seat, logs) in logs.iter_mut().enumerate() {
+            logs.truncate(game.number() - 1);
+            let events = game.update(PlayerId(seat as u8), 0).events;
+            logs.push(events.into_iter().map(|e| e.text).collect());
+        }
+    };
+    let step = |game: &mut Match, logs: &mut _, action: &Action| {
+        if matches!(action, Action::Sideboard { .. }) {
+            read(game, logs);
+        }
+        let who = game.session().waiting_for();
+        let who = || who.ok_or("a move after the end");
+        let done = match action {
+            Action::Choose(option) => game.choose(who()?, *option as usize),
+            Action::TakeBack => game.take_back(who()?),
+            Action::Concede(p) => game.concede(*p),
+            Action::ConcedeMatch(p) => game.concede_match(*p),
+            Action::Sideboard { seat, lists } => game.sideboard(*seat, lists.clone()),
+        };
+        done.map_err(|e| e.message)
+    };
     for (revision, seat, got) in &wanted {
         while game.revision() < *revision {
-            use rules_session::Action;
-            let action = actions.next().ok_or("the record is too short")?;
-            let who = game.waiting_for();
-            let done = match action {
-                Action::Choose(option) => game.choose(who.ok_or("a move after the end")?, *option as usize),
-                Action::TakeBack => game.take_back(who.ok_or("a move after the end")?),
-                Action::Concede(p) => game.concede(*p),
-            };
-            done.map_err(|e| e.message)?;
+            step(&mut game, &mut logs, actions.next().ok_or("the record is too short")?)?;
         }
         let view = game.update(PlayerId(*seat as u8), usize::MAX).view;
         let there_and_back = serde_json::to_string(&view).and_then(|t| serde_json::from_str::<PlayerView>(&t));
@@ -213,14 +241,33 @@ fn compare(db: &Arc<CardDb>, record: &Record, people: &[&Memory]) -> Result<usiz
             ));
         }
     }
-    let whole = Session::from_record(db.clone(), record)?;
-    for (seat, m) in people.iter().enumerate() {
-        let texts = whole.update(PlayerId(seat as u8), 0).events.into_iter().map(|e| e.text);
-        if !texts.eq(m.log.iter().map(|l| l.text.clone())) {
+    for action in actions {
+        step(&mut game, &mut logs, action)?;
+    }
+    read(&game, &mut logs);
+    for (seat, (m, logs)) in people.iter().zip(logs).enumerate() {
+        let got = m
+            .logs
+            .iter()
+            .map(|log| log.iter().map(|l| l.text.clone()).collect::<Vec<_>>());
+        if !got.eq(logs) {
             return Err(format!("the log of player {} is not complete", seat + 1));
         }
     }
+    // That nothing in it is wrong.
+    open(record)?;
     Ok(wanted.len())
+}
+
+/// One copy of `out` leaves the list and one of `into` comes.
+fn exchange(list: &mut Vec<(String, u32)>, out: &str, into: &str) {
+    if let Some(card) = list.iter_mut().find(|c| c.0 == out && c.1 > 0) {
+        card.1 -= 1;
+    }
+    match list.iter_mut().find(|c| c.0 == into) {
+        Some(card) => card.1 += 1,
+        None => list.push((into.into(), 1)),
+    }
 }
 
 struct Player {
@@ -233,6 +280,8 @@ struct Player {
     /// The last thing that came.
     revision: usize,
     moves: usize,
+    /// The last game after which this player chose a deck.
+    sideboarded: usize,
     troubles: usize,
     /// Something was allowed that is only right if the game had just ended.
     doubt: Option<String>,
@@ -252,6 +301,7 @@ impl Player {
             report: Report::default(),
             revision: 0,
             moves: 0,
+            sideboarded: 0,
             troubles: 0,
             doubt: None,
         }
@@ -285,15 +335,14 @@ impl Player {
     fn update(&mut self, u: GameUpdate) -> Result<bool, String> {
         self.report.updates += 1;
         self.revision = u.revision;
-        self.memory.log.extend(u.events.iter().cloned());
-        if self.memory.log.len() != u.seen {
-            return Err(format!(
-                "{} events came, and the server says {}",
-                self.memory.log.len(),
-                u.seen
-            ));
+        let number = u.of_match.as_ref().map_or(1, |m| m.game);
+        self.memory.logs.resize_with(number, Vec::new);
+        self.memory.logs[number - 1].extend(u.events.iter().cloned());
+        let came: usize = self.memory.logs.iter().map(Vec::len).sum();
+        if came != u.seen {
+            return Err(format!("{came} events came, and the server says {}", u.seen));
         }
-        let over = u.view.result.is_some();
+        let over = u.is_over();
         if over || self.dice.of_thousand(40) {
             self.memory.pictures.push((u.revision, u.view.clone()));
         }
@@ -310,6 +359,11 @@ impl Player {
             self.lose_connection()?;
             return Ok(false);
         }
+        if u.is_sideboarding() && self.sideboarded < number {
+            self.sideboard(&u)?;
+            self.sideboarded = number;
+            return Ok(false);
+        }
         if let Some(d) = u.for_bots() {
             self.moves += 1;
             if self.moves > self.trial.moves {
@@ -321,6 +375,36 @@ impl Player {
             self.choose(u.game, u.revision, option)?;
         }
         Ok(false)
+    }
+
+    /// Exchanges a card of the main deck, most of the time.
+    fn sideboard(&mut self, u: &GameUpdate) -> Result<(), String> {
+        let next = u.of_match.as_ref().and_then(|m| m.next.as_ref());
+        let mut deck = next.and_then(|n| n.deck.clone()).ok_or("nobody told me my deck")?;
+        let mut request = Request::Sideboard {
+            main: None,
+            sideboard: None,
+        };
+        let there = |list: &[(String, u32)]| (0..list.len()).filter(|i| list[*i].1 > 0).collect::<Vec<_>>();
+        let (main, side) = (there(&deck.main), there(&deck.sideboard));
+        if !main.is_empty() && !side.is_empty() && self.dice.below(4) > 0 {
+            let out = main[self.dice.below(main.len())];
+            let into = side[self.dice.below(side.len())];
+            let (out, into) = (deck.main[out].0.clone(), deck.sideboard[into].0.clone());
+            exchange(&mut deck.main, &out, &into);
+            exchange(&mut deck.sideboard, &into, &out);
+            request = Request::Sideboard {
+                main: Some(deck.main),
+                sideboard: Some(deck.sideboard),
+            };
+            self.report.changes += 1;
+        }
+        match self.client.ask(request) {
+            Ok(()) => Ok(()),
+            // A bot decides for them.
+            Err(Error::Refused(f)) if f.code == ErrorCode::NotYourDecision => Ok(()),
+            Err(e) => Err(e.to_string()),
+        }
     }
 
     fn choose(&mut self, game: u32, revision: usize, option: usize) -> Result<(), String> {
@@ -371,7 +455,7 @@ impl Player {
         let host = self.client.seated.as_ref().is_some_and(|s| s.seat == 0);
         let mine = u.decision.is_some();
         let choose = |revision, option| Request::Choose { revision, option, game };
-        let (what, request, codes): (&str, Request, &[ErrorCode]) = match self.dice.below(9) {
+        let (what, request, codes): (&str, Request, &[ErrorCode]) = match self.dice.below(10) {
             0 if !mine => (
                 "another player's choice",
                 choose(revision, 0),
@@ -414,6 +498,14 @@ impl Player {
             ),
             6 => return self.rubbish(),
             7 => return self.stranger(),
+            8 => (
+                "cards from nowhere",
+                Request::Sideboard {
+                    main: Some(vec![("Island".into(), 60)]),
+                    sideboard: Some(vec![]),
+                },
+                &[Illegal, NotYourDecision, GameOver],
+            ),
             _ => ("another start", Request::Start {}, &[NotHost, BadRequest]),
         };
         // The game can end while the question is on its way, and then other things

@@ -8,7 +8,8 @@
 
 use flate2::read::GzDecoder;
 use online_protocol::*;
-use rules_core::{Choice, Decision, DecisionKind, PlayerId, PlayerView};
+use rules_core::{Choice, Decision, DecisionKind, GameResult, PlayerId, PlayerView};
+use rules_formats::Deck;
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -80,6 +81,31 @@ pub struct GameUpdate {
     pub view: PlayerView,
     pub decision: Option<Question>,
     pub can_take_back: bool,
+    /// Only there in a match of several games.
+    #[serde(default, rename = "match")]
+    pub of_match: Option<Standing>,
+}
+
+/// Where a match stands.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Standing {
+    pub best_of: u32,
+    /// The number of the game that the rest of the update is about, from 1 on.
+    pub game: usize,
+    pub wins: Vec<u32>,
+    pub results: Vec<GameResult>,
+    pub result: Option<GameResult>,
+    /// Only there between two games.
+    pub next: Option<NextGame>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct NextGame {
+    pub ready: Vec<bool>,
+    pub chooser: PlayerId,
+    /// What this seat plays with, and what it came with.
+    pub deck: Option<Deck>,
+    pub original: Option<Deck>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -104,6 +130,20 @@ pub struct Answer {
 }
 
 impl GameUpdate {
+    /// Whether nothing more comes, also no other game of a match.
+    pub fn is_over(&self) -> bool {
+        match &self.of_match {
+            Some(m) => m.result.is_some(),
+            None => self.view.result.is_some(),
+        }
+    }
+
+    /// Whether this seat has to say with which deck it plays the next game.
+    pub fn is_sideboarding(&self) -> bool {
+        let next = self.of_match.as_ref().and_then(|m| m.next.as_ref());
+        next.is_some_and(|n| n.ready.get(self.seat.0 as usize) == Some(&false))
+    }
+
     /// The decision as the engine's bots want it.
     pub fn for_bots(&self) -> Option<Decision> {
         let q = self.decision.as_ref()?;

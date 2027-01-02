@@ -46,6 +46,19 @@ func _read_messages() -> void:
 			at[path[-1]] = wrong
 			check(not OnlineMessage.is_update(one), "an odd update: %s is %s" % [path, wrong])
 
+	# Lists in a real message are never the same one.
+	var standing := {"best_of": 3, "game": 1, "wins": [1, 0], "results": [{"won": 0}], "result": null, "next": {"ready": [true, false], "chooser": 1,
+		"deck": {"main": [["Forest", 60], ["Bear", 0], ["Bear"], 7]}, "original": {"main": [["Forest", 60]], "sideboard": [["Bear", 2]]}, "free_cards": []}}
+	var with_match := func(of_match: Variant) -> Variant:
+		var one: Dictionary = update.call()
+		one["match"] = of_match.duplicate(true) if of_match is Dictionary else of_match
+		return one["match"] if OnlineMessage.is_update(one) else "refused"
+	var read: Dictionary = with_match.call(standing)
+	check(read.next.deck == {"main": [["Forest", 60]], "sideboard": []} and read.next.ready == [true, false] and read.wins == [1, 0], "a match: %s" % read)
+	check(with_match.call(standing.merged({"next": null}, true)).next == null, "in the middle of a game")
+	for odd: Variant in [null, 3, [], {}, standing.merged({"wins": [1]}, true), standing.merged({"game": "x"}, true)]:
+		check(with_match.call(odd) == null, "an odd match counts as none: %s" % [odd])
+
 	for one: Array in [["example.org", "ws://example.org:7777/play"], [" ws://10.0.0.5:80 ", "ws://10.0.0.5:80/play"], ["https://cards.example.org/", "wss://cards.example.org/play"],
 			["wss://a.b/x/play", "wss://a.b/x/play"], ["[::1]", "ws://[::1]:7777/play"], ["http://[::1]:9", "ws://[::1]:9/play"], ["", ""]]:
 		check(OnlineClient.address_of(one[0]) == one[1], "the address of %s is %s" % [one[0], OnlineClient.address_of(one[0])])
@@ -85,6 +98,18 @@ func _go_back_in_time() -> void:
 	tell.call(4, 4)
 	tell.call(5, 1)
 	check(back == [[false, false, 3], [false, false, 2], [true, true, 4], [false, false, 1]], "and says so: %s" % [back])
+	# In a match, the events of the earlier games are counted and do not come.
+	back.clear()
+	var tell_of := func(number: int, seen: int, events: int) -> void:
+		client._take_update({"game": 2, "match": {"game": number}, "seen": seen, "events": range(events).map(func(_i: int) -> Dictionary: return event)})
+	tell_of.call(1, 10, 10)
+	tell_of.call(2, 13, 3)
+	check(back == [[false, false, 10], [false, false, 3]] and client.events.size() == 3, "the next game of a match: %s" % [back])
+	client._forget_game()
+	tell_of.call(3, 40, 5)
+	check(back[-1] == [false, false, 5] and client.seen == 40 and client._anew == OnlineClient.NO, "and the first thing that somebody hears of one")
+	tell_of.call(3, 50, 2)
+	check(client._anew == OnlineClient.ASKED, "but within a game nothing may be missing")
 	client.free()
 
 

@@ -18,6 +18,8 @@ pub const PROTOCOL: u32 = 1;
 /// Bytes in one message to the server.
 pub const MAX_MESSAGE: usize = 64 * 1024;
 pub const MAX_SEATS: usize = 6;
+/// The longest match is best of so many games.
+pub const MAX_GAMES: u32 = 7;
 /// Letters in a name.
 pub const MAX_NAME: usize = 24;
 /// Letters that say which character stands for a player.
@@ -172,6 +174,9 @@ pub struct ClockView {
     pub seat: Option<usize>,
     pub free_ms: u64,
     pub reserve_ms: Vec<u64>,
+    /// Only between two games of a match: what is left for choosing a deck.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sideboard_ms: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

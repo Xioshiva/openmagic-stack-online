@@ -16,8 +16,9 @@ const MOST_CARDS := 200000
 const SHARED := {"combat_damage": "first_strike_damage", "end": "cleanup"}
 
 var client: OnlineClient
-## Which game of the room this is.
+## Which game of the room this is, and which one of a match. The next one of a match is another OnlineGame.
 var number := 0
+var part := 1
 
 ## Updates that nobody has seen yet.
 var _news: Array[Dictionary] = []
@@ -72,12 +73,14 @@ func _init(with_client: OnlineClient, kept := {}) -> void:
 	client = with_client
 	seat = client.seat
 	number = client.update.game
+	part = OnlineClient.part_of(client.update)
+	_seen = client.seen - client.events.size()
 	var post := Mailbox.new()
 	post.cards = client.cards
 	post.many = clampi(OnlineMessage.number(client.welcome, "cards"), 0, MOST_CARDS)
 	# With everything that happened before, for the log.
 	post.update = client.update.merged({"events": client.events}, true)
-	var same: bool = kept.get("game") == number
+	var same: bool = kept.get("game") == number and kept.get("part", 1) == part
 	var times: Variant = kept.get("times") if same else null
 	# After a crash of the server, the same number may be another card.
 	var seen: Variant = JSON.to_native(kept.seen) if same and kept.has("seen") and OnlineMessage.number(kept, "events") <= client.seen else null
@@ -101,7 +104,7 @@ static func setup_of(with_client: OnlineClient) -> Dictionary:
 
 ## What the server does not know of this game and the player should have again, for OnlineSeat.keep.
 func to_keep() -> Dictionary:
-	return {"game": number, "times": journal.times, "answers": answers.all, "seen": JSON.from_native(journal.seen), "events": client.seen}
+	return {"game": number, "part": part, "times": journal.times, "answers": answers.all, "seen": JSON.from_native(journal.seen), "events": client.seen}
 
 
 # ---- Asking the server ----
@@ -149,7 +152,7 @@ func _is_still_asked(request: Dictionary) -> bool:
 		return false
 	# The first update tells how the game stands.
 	await client.updated
-	return not closed and client.update.game == number and client.update.revision == request.get("revision")
+	return not closed and is_about_this(client.update) and client.update.revision == request.get("revision")
 
 
 ## Chooses this and shows what comes of it, without the usual pauses. Returns whether that went well.
@@ -192,8 +195,24 @@ func _tell_settings() -> void:
 
 # ---- Following the server ----
 
+## Whether an update belongs to this game, and not to the next one of the match or the room.
+func is_about_this(update: Dictionary) -> bool:
+	return update.game == number and OnlineClient.part_of(update) == part
+
+
+## Where the match stands: {best_of, game, wins, results, result, next}, or nothing in a single game. Between two games,
+## `next` has {ready, chooser, deck, original, free_cards}, and `client.sideboard` chooses the deck.
+func standing() -> Dictionary:
+	return state["match"] if state.get("match") else {}
+
+
+## Whether no other game of a match follows either.
+func is_match_over() -> bool:
+	return is_over() and (not standing() or standing().result != null)
+
+
 func _on_updated(update: Dictionary) -> void:
-	if update.game != number:
+	if not is_about_this(update):
 		return
 	_settled = true
 	update.wanted = client.cards.missing(update.view, update.events)
@@ -216,7 +235,7 @@ func _begin_anew(went_back: bool) -> void:
 	# It keeps the times of what is told once more.
 	var times := journal.times.filter(func(one: Array) -> bool: return one[0] <= client.seen)
 	journal = Journal.new(engine, times, {} if went_back else journal.seen)
-	_seen = 0
+	_seen = client.seen - client.events.size()
 	table_turn = 0
 	_had_turn.clear()
 	for one in tally:
@@ -464,7 +483,8 @@ func _seat_in_room(at: int) -> Dictionary:
 
 
 ## What is left of everybody's time now: {seat, free, reserve}, in seconds, or nothing without a limit. `seat` is whose
-## time runs, or -1, `free` is for this decision, and `reserve` for the whole game, by seat.
+## time runs, or -1, `free` is for this decision, and `reserve` for the whole game, by seat. Between two games of a match,
+## `beside` is what is left for choosing a deck, and otherwise -1.
 func clock() -> Dictionary:
 	var told := OnlineMessage.part(client.update, "clock")
 	if not told:
@@ -475,4 +495,7 @@ func clock() -> Dictionary:
 	var reserve := OnlineMessage.list(told, "reserve_ms").map(func(ms: Variant) -> float: return ms / 1000.0 if ms is int else 0.0)
 	if on >= 0 and on < reserve.size():
 		reserve[on] = maxf(0, reserve[on] - maxf(0, gone - free) / 1000.0)
-	return {"seat": on, "free": maxf(0, free - gone) / 1000.0, "reserve": reserve}
+	var beside := OnlineMessage.number(told, "sideboard_ms", -1)
+	if beside >= 0:
+		beside = maxi(0, beside - (Time.get_ticks_msec() - client.update_at))
+	return {"seat": on, "free": maxf(0, free - gone) / 1000.0, "reserve": reserve, "beside": beside / 1000.0 if beside >= 0 else -1.0}
