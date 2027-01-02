@@ -3,7 +3,7 @@ use crate::game::{number, Act, Clock, Running, Trouble};
 use crate::save::{SavedDeck, SavedSeat, VERSION};
 use crate::*;
 use rules_formats::{Deck, DeckRules, Format};
-use rules_session::Seat as EngineSeat;
+use rules_session::{DeckLists, Seat as EngineSeat};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, VecDeque};
 
@@ -15,6 +15,8 @@ const HOST_AWAY: u64 = 60_000;
 const GUEST_AWAY: u64 = 10 * 60_000;
 /// After waiting this long for somebody, the host may let a bot decide for them.
 const PATIENCE: u64 = 120_000;
+/// So long do players have between two games of a match, if there is a clock or they are away.
+const SIDEBOARDING: u64 = 3 * 60_000;
 /// Whoever does not say anything new about their voice is silent after this time.
 const SILENCE: u64 = 1_000;
 const SAVE_EVERY: u64 = 15_000;
@@ -279,7 +281,7 @@ impl Room {
         };
         let clock = room.options.clock.clone();
         if let (Some(r), Some(c), Some(left)) = (&mut room.running, clock, saved.reserve) {
-            r.clock = Some(Clock::new(c.free_s, left));
+            r.clock = Some(Clock::new(&c, left));
         }
         Ok(room)
     }
@@ -376,6 +378,7 @@ impl Room {
                 }
             }
             if let (Phase::Playing, Some(r)) = (self.phase, &self.running) {
+                times.extend((0..self.seats.len()).filter_map(|s| self.keeps_deck_at(s)));
                 match r.decider {
                     Some((seat, _)) if self.bot_for(seat).is_some() => times.push(r.bot_at),
                     _ => times.extend(r.clock.as_ref().and_then(Clock::ends)),
@@ -571,7 +574,7 @@ impl Room {
     fn leave(&mut self, seat: usize) {
         if self.phase == Phase::Playing {
             // It is refused if they are out already.
-            let _ = self.act(seat, Act::Concede);
+            let _ = self.act(seat, Act::ConcedeMatch);
         }
         self.remove(seat, Goodbye::Left, "you left the room");
     }
@@ -679,6 +682,20 @@ impl Room {
                 self.must_play()?;
                 self.act(seat, Act::Concede)
             }
+            Request::ConcedeMatch {} => {
+                self.must_play()?;
+                self.act(seat, Act::ConcedeMatch)
+            }
+            Request::Sideboard { main, sideboard } => {
+                self.must_play()?;
+                self.decides_alone(seat)?;
+                let lists = match (main, sideboard) {
+                    (None, None) => None,
+                    (Some(main), Some(sideboard)) => Some(DeckLists { main, sideboard }),
+                    _ => return fail(ErrorCode::BadRequest, "a new deck needs both lists, main and sideboard"),
+                };
+                self.act(seat, Act::Sideboard(lists))
+            }
             Request::Look { seen, game } => {
                 let seen = self.seen_of(seen, game);
                 if let Some(link) = &mut self.player(seat).link {
@@ -754,6 +771,12 @@ impl Room {
         }
         let format = self.format(&options.format)?;
         let (least, most) = (*format.players().start(), *format.players().end());
+        if !format.has_matches() || !format.players().contains(&2) {
+            options.best_of = 1;
+        }
+        if options.best_of > 1 {
+            options.seats = 2;
+        }
         options.seats = options.seats.clamp(least.max(2), most.min(MAX_SEATS));
         Ok(options)
     }
@@ -764,14 +787,19 @@ impl Room {
         let options = self.checked(changes.onto(&self.options))?;
         let taken = self.seats.iter().filter(|s| !matches!(s, Seat::Free)).count();
         if options.seats < taken {
-            return fail(ErrorCode::BadRequest, format!("{taken} seats are taken"));
+            let why = match options.best_of {
+                1 => "",
+                _ => ", and a match of several games is for two players",
+            };
+            return fail(ErrorCode::BadRequest, format!("{taken} seats are taken{why}"));
         }
         while self.seats.len() > options.seats {
             let last = self.seats.iter().rposition(|s| matches!(s, Seat::Free));
             self.take_out(last.expect("fewer are taken than there are"));
         }
         self.seats.resize_with(options.seats, || Seat::Free);
-        if (&options.format, &options.clock) != (&self.options.format, &self.options.clock) {
+        let rules = |o: &Options| (o.format.clone(), o.clock.clone(), o.best_of);
+        if rules(&options) != rules(&self.options) {
             self.nobody_ready();
         }
         self.options = options;
@@ -912,12 +940,13 @@ impl Room {
             return fail(ErrorCode::NotReady, "a game needs at least two players");
         }
         let count = seats.len();
-        let mut running = Running::start(&self.cards, &format, seats, number(&mut self.random))?;
+        let (seed, best_of) = (number(&mut self.random), self.options.best_of);
+        let mut running = Running::start(&self.cards, format, seats, seed, best_of)?;
         running.clock = self
             .options
             .clock
             .as_ref()
-            .map(|c| Clock::new(c.free_s, vec![c.reserve_s * 1000; count]));
+            .map(|c| Clock::new(c, vec![c.reserve_s * 1000; count]));
         while let Some(free) = self.seats.iter().position(|s| matches!(s, Seat::Free)) {
             self.take_out(free);
         }
@@ -933,6 +962,7 @@ impl Room {
         for (_, link) in self.links() {
             link.seen = 0;
         }
+        self.stop_skipping();
         self.save_at = Some(self.now);
         self.show_game();
         self.show();
@@ -941,9 +971,18 @@ impl Room {
 
     // ---- The game ----
 
+    /// Players skip to a turn of the game that is on, and not of the next one.
+    fn stop_skipping(&mut self) {
+        for s in &mut self.seats {
+            if let Seat::Player(Player { prefs: Some(prefs), .. }) = s {
+                prefs.skip = None;
+            }
+        }
+    }
+
     fn must_be_current(&self, revision: usize, game: Option<u32>) -> Outcome {
         self.must_play()?;
-        let now = self.running.as_ref().map_or(0, |r| r.session.revision());
+        let now = self.running.as_ref().map_or(0, |r| r.play.revision());
         if revision != now || game.is_some_and(|g| g != self.game) {
             return fail(
                 ErrorCode::Stale,
@@ -968,7 +1007,7 @@ impl Room {
         let Some(r) = &self.running else { return Ok(()) };
         let mut prefs = self.players_prefs(seat).cloned();
         if let Some(p) = &mut prefs {
-            p.chose(r.session.game(), option);
+            p.chose(r.play.session().game(), option);
         }
         self.act(seat, Act::Choose(option))?;
         self.player(seat).prefs = prefs.map(Box::new);
@@ -1028,9 +1067,53 @@ impl Room {
     /// Who left during a game within the game only gave up that one, and is
     /// still in the outer one when it goes on.
     fn left_but_playing(&self) -> Option<usize> {
-        let players = self.running.as_ref()?.session.game().innermost().players();
+        let players = self.running.as_ref()?.play.session().game().innermost().players();
         let left = |seat: usize| matches!(self.seats.get(seat), Some(Seat::Player(p)) if p.left);
         (0..players.len()).find(|seat| !players[*seat].lost && left(*seat))
+    }
+
+    /// Between two games: when this seat plays on with the deck that it has, without
+    /// having said so.
+    fn keeps_deck_at(&self, seat: usize) -> Option<u64> {
+        let r = self.running.as_ref()?;
+        let since = r.beside.filter(|_| r.is_sideboarding(seat))?;
+        // Everybody who is here gets to see how the last game ended.
+        let waits = |p: &Player| p.link.as_ref().is_some_and(|l| l.game);
+        if self.players().any(waits) {
+            return None;
+        }
+        match &self.seats[seat] {
+            Seat::Player(p) if p.stand_in.is_none() => match &p.link {
+                _ if r.clock.is_some() => Some(since + SIDEBOARDING),
+                None => Some(since.max(p.away_since) + SIDEBOARDING),
+                Some(_) => None,
+            },
+            _ => Some(since),
+        }
+    }
+
+    /// Between two games. Returns whether there is more to do, because somebody who does
+    /// not choose a deck got the one from before.
+    fn keep_decks(&mut self) -> bool {
+        let now = self.now;
+        let Some(r) = &mut self.running else { return false };
+        if let Some(c) = &mut r.clock {
+            c.stop(now);
+        }
+        r.decider = None;
+        if self.empty_since.is_some() {
+            // Without anybody here, nothing happens, and then the time begins anew.
+            r.beside = None;
+            return false;
+        }
+        r.beside.get_or_insert(now);
+        let due = (0..self.seats.len()).find(|s| self.keeps_deck_at(*s).is_some_and(|t| t <= now));
+        let Some(seat) = due else { return false };
+        let done = self.act(seat, Act::Sideboard(None)).is_ok();
+        if !done && self.running.is_some() {
+            self.lose_game("the next game could not begin");
+        }
+        done
     }
 
     /// Lets the game go on until a person has to decide, or a bot has to wait.
@@ -1045,9 +1128,21 @@ impl Room {
                 }
             }
             let Some(r) = &mut self.running else { return };
-            let Some(seat) = r.session.waiting_for().map(|p| p.0 as usize) else {
+            let Some(seat) = r.play.waiting_for().map(|p| p.0 as usize) else {
                 return self.finish();
             };
+            if r.is_sideboarding(seat) {
+                match self.keep_decks() {
+                    true => continue,
+                    false => return,
+                }
+            }
+            if r.new_game() {
+                self.stop_skipping();
+                // So that a crash never leads back into the game before.
+                self.save_at = Some(self.now);
+                continue;
+            }
             let now = self.now;
             r.now_decides(seat, now);
             if self.empty_since.is_some() {
@@ -1057,7 +1152,7 @@ impl Room {
                 }
                 return;
             }
-            let revision = r.session.revision();
+            let revision = r.play.revision();
             let new = r.asked != Some(revision);
             let bot = self.bot_for(seat).map(str::to_string);
             let Some(r) = &mut self.running else { return };
@@ -1139,8 +1234,11 @@ impl Room {
         if let Some(bot) = &bot {
             must_be_bot(bot)?;
         }
-        let waits = self.running.as_ref().and_then(|r| r.decider);
-        let waits = waits.is_some_and(|(s, since)| s == at && since + PATIENCE <= self.now);
+        let waits = self.running.as_ref().is_some_and(|r| {
+            let decides = r.decider.filter(|(s, _)| *s == at).map(|(_, since)| since);
+            let since = decides.or(r.beside.filter(|_| r.is_sideboarding(at)));
+            since.is_some_and(|t| t + PATIENCE <= self.now)
+        });
         let own = at == seat;
         if !own {
             self.must_host(seat)?;
@@ -1478,7 +1576,7 @@ impl Room {
                         seen = update.seen;
                         let text = Message::Update(Box::new(GameView {
                             game: self.game,
-                            clock: r.clock.as_ref().map(|c| c.view(self.now)),
+                            clock: r.clock_view(self.now, SIDEBOARDING),
                             update,
                         }))
                         .to_json();

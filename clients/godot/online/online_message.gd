@@ -90,7 +90,7 @@ static func room_of(from: Dictionary) -> Dictionary:
 		"room": words(from, "room"), "phase": phase if phase in ["lobby", "playing", "over"] else "lobby", "game": number(from, "game"),
 		"host": number(from, "host", -1), "you": number(from, "you", -1), "seats": seats,
 		"options": {
-			"format": words(wanted, "format", "commander"), "seats": clampi(number(wanted, "seats", seats.size()), 2, 6), "pace_ms": number(wanted, "pace_ms", 400),
+			"format": words(wanted, "format", "commander"), "seats": clampi(number(wanted, "seats", seats.size()), 2, 6), "best_of": maxi(number(wanted, "best_of", 1), 1), "pace_ms": number(wanted, "pace_ms", 400),
 			"clock": wanted.get("clock") if wanted.get("clock") is Dictionary else null, "locked": is_on(wanted, "locked"),
 		},
 	}
@@ -123,10 +123,33 @@ static func is_update(from: Dictionary) -> bool:
 			or not ["hand", "battlefield", "exile", "stack", "combat", "looking_at"].all(func(field: String) -> bool: return view.get(field) is Array):
 		return false
 	from.can_take_back = is_on(from, "can_take_back")
+	from["match"] = _match_of(part(from, "match"), count)
 	from.merge({"decision": null})
 	if not from.get("events") is Array or not from.events.all(_is_event.bind(count)):
 		return false
 	return from.decision == null or _is_decision(from.decision)
+
+
+## Where a match stands, or null for a single game. `next` is only there between two games.
+static func _match_of(from: Dictionary, players: int) -> Variant:
+	var wins := list(from, "wins")
+	if number(from, "game") < 1 or wins.size() != players or not wins.all(func(one: Variant) -> bool: return one is int):
+		return null
+	var next: Variant = null
+	var told := part(from, "next")
+	var ready := list(told, "ready")
+	if ready.size() == players:
+		next = {"ready": ready.map(func(one: Variant) -> bool: return one is bool and one), "chooser": clampi(number(told, "chooser"), 0, players - 1),
+			"deck": _lists_of(part(told, "deck")), "original": _lists_of(part(told, "original")),
+			"free_cards": list(told, "free_cards").filter(func(one: Variant) -> bool: return one is String)}
+	return {"best_of": number(from, "best_of", 1), "game": from.game, "wins": wins, "results": list(from, "results"),
+		"result": from.get("result") if from.get("result") is Dictionary else null, "next": next}
+
+
+## The two parts of a deck that can change between two games, as lists of [name, number].
+static func _lists_of(from: Dictionary) -> Dictionary:
+	var is_card := func(one: Variant) -> bool: return one is Array and one.size() == 2 and one[0] is String and one[1] is int and one[1] > 0
+	return {"main": list(from, "main").filter(is_card), "sideboard": list(from, "sideboard").filter(is_card)}
 
 
 static func _is_event(line: Variant, players: int) -> bool:

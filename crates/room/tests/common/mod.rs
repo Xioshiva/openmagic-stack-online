@@ -88,6 +88,10 @@ impl Client {
     pub fn phase(&self) -> Phase {
         self.room.as_ref().unwrap().phase
     }
+    /// Whether they have to say with which deck they play the next game.
+    pub fn is_sideboarding(&self) -> bool {
+        self.game["match"]["next"]["ready"][self.seat] == false
+    }
     pub fn me(&self) -> &SeatView {
         &self.room.as_ref().unwrap().seats[self.seat]
     }
@@ -131,6 +135,12 @@ pub fn deck(n: usize) -> &'static str {
 
 /// Attacks and lands, for games that end soon.
 pub const SMALL: &str = "Deck\n24 Mountain\n16 Cindermaw Berserker\n10 Kiln Gambler\n10 Rushing Raider";
+
+/// Between two games of a match.
+pub const KEEP: Request = Request::Sideboard {
+    main: None,
+    sideboard: None,
+};
 
 impl Table {
     pub fn new(seed: u64, options: Options) -> Table {
@@ -355,8 +365,17 @@ impl Table {
         self.pump();
     }
 
-    /// Somebody who is asked picks an option. Returns false if nobody is.
+    /// Somebody who is asked picks an option, or keeps their deck for the next game.
+    /// Returns false if nobody is.
     pub fn click(&mut self) -> bool {
+        let beside = self
+            .clients
+            .iter()
+            .find(|(_, c)| c.bye.is_none() && c.is_sideboarding());
+        if let Some((conn, _)) = beside {
+            self.ask(*conn, KEEP).unwrap();
+            return true;
+        }
         let asked = self.clients.iter().find(|(_, c)| c.bye.is_none() && c.count() > 0);
         let Some((conn, c)) = asked else { return false };
         let (conn, revision, count) = (*conn, c.revision(), c.count());

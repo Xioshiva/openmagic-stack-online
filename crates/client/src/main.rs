@@ -19,6 +19,7 @@ online-cli trial [OPTIONS]   try a server out with many whole games
   --format FORMAT     of a new room: commander, standard, modern, pauper, brawl, open and
                       others, see docs/FORMATS.md of the engine (commander)
   --seats NUMBER      of a new room (2)
+  --best-of NUMBER    3 for best of three, for two players and decks without a commander (1)
   --bots NUMBER       computer players in a new room, or in each game of a trial (0)
   --brain BOT         for `bot`: rules or random (rules)
 
@@ -38,6 +39,7 @@ pub struct Words {
     pub deck: String,
     pub format: String,
     pub seats: usize,
+    pub best_of: u32,
     pub bots: usize,
     pub brain: String,
     trial: Trial,
@@ -52,6 +54,7 @@ fn words(args: impl Iterator<Item = String>) -> Result<Words, String> {
         deck: "commander-life".into(),
         format: "commander".into(),
         seats: 2,
+        best_of: 1,
         bots: 0,
         brain: "rules".into(),
         trial: Trial {
@@ -61,6 +64,7 @@ fn words(args: impl Iterator<Item = String>) -> Result<Words, String> {
             people: 2,
             bots: 0,
             format: String::new(),
+            best_of: 1,
             decks: vec![],
             moves: usize::MAX,
             losses: 5,
@@ -80,6 +84,10 @@ fn words(args: impl Iterator<Item = String>) -> Result<Words, String> {
             "--deck" => w.deck = value,
             "--format" => w.format = value,
             "--seats" => w.seats = number()?,
+            "--best-of" => {
+                w.best_of = value.parse().map_err(|_| format!("{arg} needs a number"))?;
+                w.trial.best_of = w.best_of;
+            }
             "--bots" => w.bots = number()?,
             "--brain" => w.brain = value,
             "--games" => w.trial.games = number()?,
@@ -115,6 +123,7 @@ pub fn sit_down(w: &Words) -> Result<Client, Error> {
             let options = Options {
                 format: w.format.clone(),
                 seats: w.seats.max(w.bots + 1),
+                best_of: w.best_of,
                 ..Options::default()
             };
             c.create(&w.name, options)?;
@@ -124,21 +133,33 @@ pub fn sit_down(w: &Words) -> Result<Client, Error> {
 }
 
 fn run_trial(w: Words) -> Result<(), String> {
-    let commander: Vec<String> = rules_cards::DECKS
+    let db = rules_cards::full_db();
+    let formats = rules_formats::formats(rules_cards::MAGIC_FORMATS, rules_cards::MAGIC_POOLS)?;
+    let format = formats
         .iter()
-        .filter(|(_, list)| list.contains("Commander"))
-        .map(|(_, list)| list.to_string())
-        .collect();
+        .find(|f| f.id == w.format)
+        .ok_or("there is no such format")?;
+    let decks: Vec<(&str, &str)> = match &*w.format {
+        "commander" => rules_cards::DECKS
+            .iter()
+            .copied()
+            .filter(|d| d.1.contains("Commander"))
+            .collect(),
+        _ => format.ready_decks(rules_cards::MAGIC_DECKS, &db),
+    };
+    if decks.is_empty() {
+        return Err(format!("there are no ready-made decks for {}", w.format));
+    }
     let trial = Trial {
         url: w.server,
         key: w.key,
         bots: w.bots,
         format: w.format,
-        decks: commander,
+        decks: decks.iter().map(|(_, list)| list.to_string()).collect(),
         ..w.trial
     };
     let start = std::time::Instant::now();
-    let report = trial::run(&trial, &rules_cards::full_db())?;
+    let report = trial::run(&trial, &db)?;
     println!("{report:#?}\n{:.1?}", start.elapsed());
     Ok(())
 }

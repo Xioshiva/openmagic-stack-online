@@ -76,7 +76,6 @@ class Player {
     this.storage = memory()
     this.online = new Online(`127.0.0.1:${at}`, { client: 'test', storage: this.storage, waits: Array(40).fill(150) })
     this.events = []
-    this.game = 0
     this.problems = []
     this.paused = false
     this.online.on('update', u => this.goOn(u))
@@ -84,17 +83,19 @@ class Player {
   }
 
   goOn(update) {
-    if (update.game !== this.game) [this.game, this.events] = [update.game, []]
+    const part = `${update.game} ${update.match?.game}`
+    if (part !== this.part) [this.part, this.events, this.before] = [part, [], update.match ? update.seen - update.events.length : 0]
     assert.equal(update.missed, 0)
     assert.equal(update.undone, 0)
     this.events.push(...update.events)
-    assert.equal(this.events.length, update.seen)
+    assert.equal(this.before + this.events.length, update.seen)
     this.decide()
   }
 
   /** Answers the newest question: lands, creatures, all attacks, and now and then no answer in time. */
   async decide() {
     const { update } = this.online
+    if (update?.match?.next?.ready[update.seat] === false) return this.beside?.(update.match)
     const options = update?.decision?.options
     const key = `${update?.game} ${update?.revision}`
     if (!options || this.paused || this.answered === key) return
@@ -119,7 +120,8 @@ class Player {
   }
 
   over() {
-    return until(this.online, 'update', () => this.online.update?.view.result && this.online.room.phase === 'over')
+    const result = ({ match, view }) => match ? match.result : view.result
+    return until(this.online, 'update', () => this.online.update && result(this.online.update) && this.online.room.phase === 'over')
   }
 }
 
@@ -170,6 +172,8 @@ try {
       { type: 'room', room: 'X', phase: 'lobby', options: {}, game: 0, host: 0, you: 3, seats },
       { type: 'room', room: 'X', phase: 'lobby', options: {}, game: 0, host: 0, you: 0, seats: [{ kind: 'player', name: {} }] },
       { type: 'update', game: 1, revision: 0, seat: 0, names: ['a'], events: [], seen: -1, view: { players: [] }, decision: null },
+      { type: 'update', game: 1, revision: 0, seat: 0, names: ['a'], events: [], seen: 0, view: { players: [] }, decision: null,
+        match: { best_of: 3, game: 1, wins: [0, 0], results: [], result: null, next: { ready: [false, false], chooser: 0 } } },
       { type: 'said', seat: 0, name: 'x', text: { html: 1 } }, { type: 'voice', seat: 0, level: 'loud' }, { type: 'bye' },
     ]) online.read(m)
     assert.deepEqual(got, [])
@@ -266,8 +270,52 @@ try {
     assert.deepEqual([late.update.missed, late.update.undone, late.update.events.length], [0, 0, late.update.seen])
     await late.leave()
     await ann.over()
-    assert.equal(ann.game, 2)
+    assert.equal(ann.part, '2 undefined')
     await online.leave()
+  })
+
+  await step('a match of several games', async () => {
+    const [ann, ben] = [new Player('Ann'), new Player('Ben')]
+    const { online } = ann
+    await online.create('Ann', { ...small, best_of: 3 })
+    await ben.online.join(online.seat.room, 'Ben')
+    const list = `${deck}\n\nSideboard\n3 Rushing Raider`
+    await Promise.all([ann.getReady(list), ben.getReady(list)])
+    await online.request('start')
+    await until(online, 'update', () => online.update?.view.turn > 1)
+    await assert.rejects(online.sideboard(), { code: 'illegal' })
+    await online.request('concede')
+    await until(online, 'update', () => online.update.match.next)
+    assert.deepEqual([online.update.match.wins, online.update.match.next.ready], [[0, 1], [false, false]])
+    assert.equal(online.room.phase, 'playing')
+
+    // Three raiders for three bears.
+    const { deck: mine } = online.update.match.next
+    const change = (cards, name, by) => [...cards.filter(c => c[0] !== name), [name, (cards.find(c => c[0] === name)?.[1] ?? 0) + by]].filter(c => c[1])
+    const swap = (cards, by) => change(change(cards, 'Rushing Raider', by), 'Timber Bear', -by)
+    await assert.rejects(online.sideboard({ main: swap(mine.main, 4), sideboard: [] }), { code: 'illegal' })
+    await online.sideboard({ main: swap(mine.main, 3), sideboard: swap(mine.sideboard, -3) })
+    await until(ben.online, 'update', () => ben.online.update.match.next?.ready[0])
+    await ben.online.sideboard()
+    await until(online, 'update', () => online.update.match.game === 2)
+    assert.equal(ann.part, '1 2')
+
+    // Who comes with nothing gets the events of this game.
+    await until(online, 'update', () => online.update.view.turn > 2)
+    const late = new Online(`127.0.0.1:${port}`)
+    await late.resume(ben.online.seat)
+    await until(late, 'update', () => late.update)
+    const { missed, events, seen } = late.update
+    assert(missed === 0 && events.length < seen && events.length >= ben.events.length)
+    late.close()
+    await ben.online.comeBack()
+    for (const p of [ann, ben]) p.beside = () => p.online.sideboard().catch(() => {})
+    await Promise.all([ann.over(), ben.over()])
+    const { wins, results, result } = online.update.match
+    assert(wins[result.won] === 2 && results.length >= 2)
+    for (const p of [ann, ben]) assert.deepEqual(p.events, (await wholeStory(p)).events)
+    assert((await ben.online.comeBack(), await ben.online.record()).setup.best_of === 3)
+    for (const p of [ann, ben]) p.online.close()
   })
 
   await step('lost connections and a server that stops', async () => {

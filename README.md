@@ -2,6 +2,7 @@
 
 A game server for the rules engine [OpenMagic Stack](https://github.com/Xioshiva/openmagic-stack): rooms for two to six
 players, with bots in free seats, time limits if you want them, and games that go on after a lost connection or a restart.
+Two players can also play a best of three, with sideboarding between the games.
 You run it yourself. There are no accounts: whoever knows the code of a room can join it.
 
 > Unofficial fan project, not affiliated with Wizards of the Coast. See [NOTICE.md](NOTICE.md).

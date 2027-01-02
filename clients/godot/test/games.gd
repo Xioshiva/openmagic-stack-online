@@ -18,7 +18,7 @@ func run(arguments: PackedStringArray) -> void:
 	_port = 7800 + OS.get_process_id() % 90
 	if not check(FileAccess.file_exists(_server), "the first argument has to be the server"):
 		return
-	for one: Callable in [_two_play_and_one_gets_lost, _four_with_bots, _wrong_ones, _settings_and_skipping, _turns_end_when_the_player_says_so, _fights_on_the_table, _triggers_that_ask_again, _a_hand_that_was_sent_back, _the_server_restarts]:
+	for one: Callable in [_two_play_and_one_gets_lost, _four_with_bots, _wrong_ones, _settings_and_skipping, _turns_end_when_the_player_says_so, _fights_on_the_table, _triggers_that_ask_again, _a_hand_that_was_sent_back, _a_match, _the_server_restarts]:
 		if _only and not one.get_method().trim_prefix("_") in _only:
 			continue
 		var since := Time.get_ticks_msec()
@@ -537,6 +537,55 @@ func _a_hand_that_was_sent_back() -> void:
 	again.close()
 	fresh.queue_free()
 	OnlineSeat.forget(fresh)
+	_end(players, games)
+
+
+## Each game of a match is an OnlineGame of its own. Between them, the players choose their decks.
+func _a_match() -> void:
+	_start_server(["--no-data"])
+	var options := {"format": "open", "seats": 2, "pace_ms": 0, "best_of": 3, "clock": {"free_s": 600}}
+	var players := await _room(["Ann", "Ben"], options, [Decks.STARTER.values()[0] + "\n\nSideboard\n5 Forest"])
+	check(players[1].room.options.best_of == 3, "the length of the match: %s" % players[1].room.options)
+	var games := await _begin(players)
+	check((await players[0].sideboard()).get("code") == "illegal", "not during a game")
+	await _play_together(games, func() -> bool: return games[0].table_turn > 2)
+	await games[0].concede()
+	await until(func() -> bool: return games.all(func(g: OnlineGame) -> bool: return g.is_over() and g.standing().next != null), "the end of the first game")
+	check(not games[1].is_match_over() and games[1].standing().wins == [0, 1] and not games[1].my_turn_to_choose(), "it stands at %s" % [games[1].standing().wins])
+	check(games[0].clock().beside > 100, "there is a time limit: %s" % games[0].clock())
+	await _check_story(players[0], games[0])
+	# Who came anew has the seat now.
+	_fine(await players[0].come_back(players[0].seat_to_keep()), "back again")
+	await until(func() -> bool: return not players[0].update.is_empty(), "the last game once more")
+
+	var next: Dictionary = players[0].update["match"].next
+	var side: Array = next.deck.sideboard.duplicate(true)
+	check((await players[0].sideboard({"main": next.deck.main, "sideboard": []})).get("code") == "illegal", "no card may be lost")
+	_fine(await players[0].sideboard({"main": next.deck.main + side, "sideboard": []}), "another deck")
+	await until(func() -> bool: return games[1].standing().next.ready == [true, false], "Ben sees that Ann is ready")
+	check(games[1].is_over() and games[1].standing().next.deck.sideboard == side, "and not what she did")
+	_fine(await players[1].sideboard(), "the same deck")
+	await until(func() -> bool: return players.all(func(p: OnlineClient) -> bool: return OnlineClient.part_of(p.update) == 2), "the second game")
+	check(games.all(func(g: OnlineGame) -> bool: return g.is_over() and g.part == 1), "the old one stays as it was")
+	for i in 2:
+		games[i].close()
+		await OnlineGame.prepare(players[i])
+		games[i] = OnlineGame.new(players[i])
+		games[i].settings = {"stops": "useful", "end_turn": false, "stop_at": Stops.none(), "auto_pay": true, "delay": 0.0}
+		check(games[i].part == 2 and games[i].log.size() < 20 and not games[i].is_over() and games[i].clock().beside == -1, "a new table for %d" % i)
+	check(TableGame.kind_of(players[0].update.decision) == "first_turn", "who lost chooses who begins")
+	# The line breaks, and nothing is missing.
+	var cut := func() -> void:
+		await until(func() -> bool: return games[1].state.revision > players[1].seen or games[1].table_turn > 1, "some moves", 30)
+		players[1]._peer.close(-1)
+	cut.call()
+	await _play_together(games, func() -> bool: return games[0].table_turn > 3)
+	await until(func() -> bool: return players[1].status == OnlineClient.Status.SEATED, "the way back")
+	await games[0].concede()
+	await until(func() -> bool: return games.all(func(g: OnlineGame) -> bool: return g.is_match_over()), "the end of the match")
+	check(games[0].standing().result == {"won": 1} and games[0].standing().next == null, "Ben won it: %s" % games[0].standing())
+	for i in 2:
+		await _check_story(players[i], games[i])
 	_end(players, games)
 
 

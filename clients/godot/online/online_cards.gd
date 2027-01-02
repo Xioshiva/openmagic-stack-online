@@ -5,9 +5,10 @@ extends RefCounted
 
 ## How many the server tells at once.
 const AT_ONCE := 200
-## The highest bits of a number say which face is up. The last sixteen numbers stand for face-down cards.
+## The highest bits of a number say which face is up. The last 64 numbers come from the rules: first three for face-down
+## cards, then emblems, the monarch and the like. The view has their names and texts, so nobody asks the server.
 const FRONT := 0xfffffff
-const FACE_DOWN := 0xffffff0
+const BUILT_IN := FRONT - 63
 ## The events that hold the number of a card.
 const TELLING := ["moved", "token_created", "spell_cast"]
 
@@ -21,7 +22,7 @@ func definition(number: int) -> Dictionary:
 	var at := number & FRONT
 	var card: Dictionary = _known.get(at, {})
 	if card.is_empty():
-		return {"name": "", "types": ["creature"], "power": 2, "toughness": 2, "text": "Face down."} if at >= FACE_DOWN \
+		return {"name": "", "types": ["creature"], "power": 2, "toughness": 2, "text": "Face down."} if at >= BUILT_IN and at < BUILT_IN + 3 \
 			else {"name": "", "types": [], "text": ""}
 	var faces: Variant = card.get("faces")
 	var side := number >> 28
@@ -29,7 +30,7 @@ func definition(number: int) -> Dictionary:
 
 
 func is_known(number: int) -> bool:
-	return number & FRONT >= FACE_DOWN or _known.has(number & FRONT)
+	return number & FRONT >= BUILT_IN or _known.has(number & FRONT)
 
 
 ## Takes the `cards` of a message: definitions by number, as text.

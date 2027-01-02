@@ -12,7 +12,9 @@ const HELP: &str = "  a number   takes this option; Enter alone takes the first 
   table      shows what is on the table
   say TEXT   tells everybody
   bot, back  lets a bot decide for you, and ends that
-  concede, leave";
+  keep       between two games of a match: plays on with the same deck
+  side DECK  the same with another main deck and sideboard, by name or from a file
+  concede, concede match, leave";
 
 /// Comes back after a lost connection. `None` if there is nothing more to do.
 fn next(c: &mut Client, wait: Duration) -> Result<Option<Event>, String> {
@@ -85,8 +87,14 @@ pub fn bot(w: Words) -> Result<(), String> {
             .iter()
             .filter_map(|e| e.text.as_ref())
             .for_each(|t| println!("{t}"));
-        if u.view.result.is_some() {
+        if u.is_over() {
             return Ok(());
+        }
+        if u.is_sideboarding() {
+            if let Err(Error::Refused(e)) = c.ask(KEEP) {
+                eprintln!("{e}");
+            }
+            continue;
         }
         let Some(d) = u.for_bots() else { continue };
         let mut view = u.view;
@@ -97,6 +105,20 @@ pub fn bot(w: Words) -> Result<(), String> {
             eprintln!("{e}");
         }
     }
+}
+
+/// The same deck again in the next game.
+const KEEP: Request = Request::Sideboard {
+    main: None,
+    sideboard: None,
+};
+
+fn sideboard(name: &str) -> Result<Request, String> {
+    let deck: rules_formats::Deck = deck(name)?.parse()?;
+    Ok(Request::Sideboard {
+        main: Some(deck.main),
+        sideboard: Some(deck.sideboard),
+    })
 }
 
 fn keyboard() -> Receiver<String> {
@@ -139,6 +161,12 @@ pub fn person(w: Words) -> Result<(), String> {
                         .iter()
                         .for_each(|o| println!("  {:>3}  {}", o.index, named(&o.text, &u)));
                 }
+                if let Some(m) = u.of_match.as_ref().filter(|m| new && m.next.is_some()) {
+                    println!("\nThe games stand at {:?}, best of {}.", m.wins, m.best_of);
+                    if u.is_sideboarding() {
+                        println!("`keep` your deck for the next one, or change it with `side DECK`.");
+                    }
+                }
                 game = Some(*u);
             }
             Some(Event::Room(r)) => {
@@ -161,6 +189,15 @@ pub fn person(w: Words) -> Result<(), String> {
             let request = match line.trim() {
                 "start" => Request::Start {},
                 "concede" => Request::Concede {},
+                "concede match" => Request::ConcedeMatch {},
+                "keep" => KEEP,
+                text if text.starts_with("side ") => match sideboard(text[5..].trim()) {
+                    Ok(request) => request,
+                    Err(e) => {
+                        println!("{e}");
+                        continue;
+                    }
+                },
                 "leave" => {
                     let _ = c.ask(Request::Leave {});
                     return Ok(());

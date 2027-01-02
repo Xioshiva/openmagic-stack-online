@@ -89,7 +89,18 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         game: Option<u32>,
     },
+    /// Gives up this game.
     Concede {},
+    /// Gives up this game and all others of the match.
+    ConcedeMatch {},
+    /// Between two games of a match: I play the next one with this deck, or without
+    /// the lists with the one I have.
+    Sideboard {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        main: Option<Vec<(String, u32)>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sideboard: Option<Vec<(String, u32)>>,
+    },
     Look {
         #[serde(default)]
         seen: usize,
@@ -128,7 +139,7 @@ impl Request {
     /// What it counts against the limit of requests.
     pub fn cost(&self) -> u32 {
         match self {
-            Request::Deck { .. } | Request::Bot { .. } => 10,
+            Request::Deck { .. } | Request::Bot { .. } | Request::Sideboard { .. } => 10,
             Request::Cards { .. } | Request::Record {} | Request::Signal { .. } | Request::Look { .. } => 5,
             _ => 1,
         }
@@ -164,6 +175,9 @@ impl Numbered {
 pub struct Options {
     pub format: String,
     pub seats: usize,
+    /// 1 for single games. With 3, two players play until one of them has won two, with
+    /// sideboarding in between.
+    pub best_of: u32,
     pub pace_ms: u64,
     pub clock: Option<Clock>,
     pub locked: bool,
@@ -174,6 +188,7 @@ impl Default for Options {
         Options {
             format: "commander".into(),
             seats: 4,
+            best_of: 1,
             pace_ms: 400,
             clock: None,
             locked: false,
@@ -186,6 +201,9 @@ impl Options {
     pub fn problem(&self) -> Option<String> {
         if !(2..=MAX_SEATS).contains(&self.seats) {
             return Some(format!("a room has 2 to {MAX_SEATS} seats"));
+        }
+        if !LENGTHS.contains(&self.best_of) {
+            return Some("best_of is 1 or 3".into());
         }
         if self.pace_ms > 3000 {
             return Some("pace_ms is 0 to 3000".into());
@@ -207,6 +225,8 @@ pub struct Changes {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub seats: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub best_of: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub pace_ms: Option<u64>,
     /// `Some(None)`, which is `null` in a message, takes the clock away.
     #[serde(deserialize_with = "given", skip_serializing_if = "Option::is_none")]
@@ -224,9 +244,12 @@ impl Changes {
     /// These options with the changes made.
     pub fn onto(self, old: &Options) -> Options {
         let old = old.clone();
+        // Matches are for two. Whoever asks for more seats gives them up.
+        let more = self.seats.is_some_and(|n| n > 2);
         Options {
             format: self.format.unwrap_or(old.format),
             seats: self.seats.unwrap_or(old.seats),
+            best_of: self.best_of.unwrap_or(if more { 1 } else { old.best_of }),
             pace_ms: self.pace_ms.unwrap_or(old.pace_ms),
             clock: self.clock.unwrap_or(old.clock),
             locked: self.locked.unwrap_or(old.locked),
@@ -239,6 +262,7 @@ impl From<Options> for Changes {
         Changes {
             format: Some(o.format),
             seats: Some(o.seats),
+            best_of: Some(o.best_of),
             pace_ms: Some(o.pace_ms),
             clock: Some(o.clock),
             locked: Some(o.locked),
@@ -252,7 +276,7 @@ impl From<Options> for Changes {
 pub struct Clock {
     /// Each time the game comes to a player.
     pub free_s: u64,
-    /// For the whole game, used after that.
+    /// For the whole game, used after that. In a match, each game has its own.
     #[serde(default)]
     pub reserve_s: u64,
 }
@@ -280,6 +304,11 @@ mod tests {
         assert_eq!(Numbered::read(&ok.to_json()).unwrap(), ok);
         assert!(read(json!({"type": "leave"})).is_ok());
         assert!(read(json!({"type": "concede"})).is_ok());
+        let keep = read(json!({"type": "sideboard"})).unwrap();
+        assert_eq!(Numbered::read(&keep.to_json()).unwrap(), keep);
+        let lists = json!({"type": "sideboard", "main": [["Forest", 60]], "sideboard": []});
+        let changed = read(lists).unwrap();
+        assert_eq!(Numbered::read(&changed.to_json()).unwrap(), changed);
 
         let wrong = read(json!({"type": "choose", "id": 8, "revision": -1, "option": 1})).unwrap_err();
         assert_eq!((wrong.id, wrong.code), (Some(8), ErrorCode::BadRequest));
@@ -289,6 +318,8 @@ mod tests {
             json!({"type": "ping", "id": "one"}),
             json!({"type": "create", "name": "x", "options": {"chairs": 3}}),
             json!({"type": "prefs", "stops": "never"}),
+            json!({"type": "sideboard", "main": [["Forest", -1]], "sideboard": []}),
+            json!({"type": "sideboard", "main": {"Forest": 60}}),
             json!([1, 2]),
             json!(null),
         ] {
@@ -332,8 +363,27 @@ mod tests {
             (0, "open", &old.clock)
         );
         assert_eq!(change(json!({"clock": null})).clock, None);
+        assert_eq!(change(json!({"best_of": 3})).best_of, 3);
         assert_eq!(change(json!({"clock": {"free_s": 9}})).clock.unwrap().free_s, 9);
         assert_eq!(Changes::from(old.clone()).onto(&Options::default()), old);
+    }
+
+    #[test]
+    fn matches_are_best_of_three_and_for_two() {
+        let of = |best_of, seats| Options {
+            best_of,
+            seats,
+            ..Options::default()
+        };
+        for good in LENGTHS {
+            assert_eq!(of(good, 2).problem(), None);
+        }
+        for bad in [0, 2, 5, u32::MAX] {
+            assert!(of(bad, 2).problem().is_some(), "{bad}");
+        }
+        let change = |v: Value| serde_json::from_value::<Changes>(v).unwrap().onto(&of(3, 2)).best_of;
+        assert_eq!(change(json!({"seats": 4})), 1);
+        assert_eq!(change(json!({"seats": 2, "pace_ms": 0})), 3);
     }
 
     #[test]

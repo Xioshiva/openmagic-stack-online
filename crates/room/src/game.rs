@@ -1,4 +1,4 @@
-//! The game in a room: the engine's session, the bots and the clock.
+//! The game or match in a room: the engine's part of it, the bots and the clock.
 //!
 //! The engine is new and large, so it may fail. Then it panics, and the game
 //! goes back to the moment before by playing its record again.
@@ -8,18 +8,22 @@ use online_protocol::{ClockView, ErrorCode, Failure, Prefs};
 use rules_bots::Agent;
 use rules_core::{PlayerId, Rng};
 use rules_formats::DeckRules;
-use rules_session::{Record, Seat, Session, Update};
+use rules_formats::Format;
+use rules_session::{DeckLists, Match, Record, Seat, Update};
 use std::collections::BTreeMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::Arc;
 
 /// Nobody plays this long. Stops a game that never ends from filling the memory.
 const MAX_ACTIONS: usize = 200_000;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) enum Act {
     Choose(usize),
     TakeBack,
     Concede,
+    ConcedeMatch,
+    Sideboard(Option<DeckLists>),
 }
 
 #[derive(Debug)]
@@ -31,7 +35,8 @@ pub(crate) enum Trouble {
 }
 
 pub(crate) struct Running {
-    pub session: Session,
+    /// Also a single game is one.
+    pub play: Match,
     bots: BTreeMap<usize, (String, Box<dyn Agent>)>,
     /// The revision at which a person was asked. Only what comes later may be
     /// answered for them.
@@ -41,12 +46,18 @@ pub(crate) struct Running {
     /// When a bot may move next.
     pub bot_at: u64,
     pub clock: Option<Clock>,
+    /// Since when players can change their decks, between two games.
+    pub beside: Option<u64>,
+    /// Which game of the match all this is about.
+    number: usize,
     seen: usize,
 }
 
 /// Time limits. All times are in milliseconds.
 pub(crate) struct Clock {
     pub free: u64,
+    /// For each game.
+    full: u64,
     /// What is left of the free time of whoever decides now.
     pub free_left: u64,
     pub reserve: Vec<u64>,
@@ -63,40 +74,58 @@ fn guard<T>(f: impl FnOnce() -> T) -> Option<T> {
 }
 
 impl Running {
-    pub fn start(cards: &Cards, format: &DeckRules, seats: Vec<Seat>, seed: u64) -> Result<Running, Failure> {
+    pub fn start(
+        cards: &Cards,
+        format: DeckRules,
+        seats: Vec<Seat>,
+        seed: u64,
+        best_of: u32,
+    ) -> Result<Running, Failure> {
         let fail = |m: String| Failure::new(ErrorCode::Deck, m);
-        let session = guard(|| Session::start(cards.db.clone(), format, seats, seed));
+        let play = guard(|| Match::start(cards.db.clone(), Arc::new(format), seats, seed, best_of, None));
         let broken = || Failure::new(ErrorCode::Broken, "the rules engine failed at the start of this game");
-        Ok(Self::with(session.ok_or_else(broken)?.map_err(fail)?))
+        Ok(Self::with(play.ok_or_else(broken)?.map_err(fail)?))
     }
 
     pub fn load(cards: &Cards, record: &Record) -> Result<Running, String> {
-        let session = guard(|| Session::from_record(cards.db.clone(), record));
-        Ok(Self::with(session.ok_or("the rules engine failed")??))
+        let play = guard(|| Self::open(cards, record));
+        Ok(Self::with(play.ok_or("the rules engine failed")??))
     }
 
-    fn with(session: Session) -> Running {
+    fn open(cards: &Cards, record: &Record) -> Result<Match, String> {
+        let format = |id: &str| {
+            let found = cards.formats.iter().find(|f| f.id() == id)?;
+            Some(Arc::new(found.clone()) as Arc<dyn Format>)
+        };
+        Match::from_record(cards.db.clone(), record, format)
+    }
+
+    fn with(play: Match) -> Running {
         Running {
-            session,
+            number: play.number(),
+            play,
             bots: BTreeMap::new(),
             asked: None,
             decider: None,
             bot_at: 0,
             clock: None,
+            beside: None,
             seen: 0,
         }
     }
 
     pub fn act(&mut self, cards: &Cards, seat: usize, act: Act) -> Result<(), Trouble> {
-        if self.session.revision() >= MAX_ACTIONS {
+        if self.play.revision() >= MAX_ACTIONS {
             return Err(Trouble::Lost("the game went on for too long"));
         }
         let p = PlayerId(seat as u8);
-        let s = &mut self.session;
+        let m = &mut self.play;
         let done = guard(|| match act {
-            Act::Choose(option) => s.choose(p, option),
-            Act::TakeBack => s.take_back(p),
-            Act::Concede => s.concede(p),
+            Act::Choose(option) => m.choose(p, option),
+            Act::TakeBack => m.take_back(p),
+            Act::Concede => m.concede(p),
+            Act::ConcedeMatch => m.concede_match(p),
+            Act::Sideboard(lists) => m.sideboard(p, lists),
         });
         match done {
             Some(Ok(())) => Ok(()),
@@ -112,13 +141,42 @@ impl Running {
     /// The option that this player's settings stand for, if they do not have
     /// to be asked.
     pub fn automatic(&self, seat: usize, prefs: &Prefs) -> Option<usize> {
-        guard(|| self.session.automatic(PlayerId(seat as u8), prefs)).flatten()
+        guard(|| self.play.automatic(PlayerId(seat as u8), prefs)).flatten()
+    }
+
+    /// Whether this seat still has to say with which deck it plays the next game.
+    pub fn is_sideboarding(&self, seat: usize) -> bool {
+        self.play.is_sideboarding(PlayerId(seat as u8))
+    }
+
+    /// Returns whether the next game of a match has begun since the last call.
+    pub fn new_game(&mut self) -> bool {
+        if self.number == self.play.number() {
+            return false;
+        }
+        self.number = self.play.number();
+        (self.beside, self.decider) = (None, None);
+        // What they remember is about the last one.
+        self.bots.clear();
+        if let Some(c) = &mut self.clock {
+            c.new_game();
+        }
+        true
+    }
+
+    pub fn clock_view(&self, now: u64, limit: u64) -> Option<ClockView> {
+        let view = self.clock.as_ref()?.view(now);
+        let left = |since: u64| (since + limit).saturating_sub(now);
+        Some(ClockView {
+            sideboard_ms: self.beside.map(left),
+            ..view
+        })
     }
 
     fn restore(&mut self, cards: &Cards) -> Result<(), Trouble> {
         let lost = Trouble::Lost("the rules engine failed, and the game could not be restored");
-        let before = guard(|| Session::from_record(cards.db.clone(), &self.record()?).ok()).flatten();
-        self.session = before.ok_or(lost)?;
+        let before = guard(|| Self::open(cards, &self.record()?).ok()).flatten();
+        self.play = before.ok_or(lost)?;
         Ok(())
     }
 
@@ -126,7 +184,7 @@ impl Running {
         // Its summary reads the game, which may be half done after a failure.
         guard(|| Record {
             summary: None,
-            ..self.session.record()
+            ..self.play.record()
         })
     }
 
@@ -139,15 +197,15 @@ impl Running {
             self.bots.insert(seat, (bot.into(), new));
         }
         let agent = &mut self.bots.get_mut(&seat).expect("it was just put there").1;
-        let session = &self.session;
+        let game = self.play.session().game();
         let pick = guard(|| {
-            let view = session.game().view(p);
+            let view = game.view(p);
             view.decision.as_ref().map(|d| agent.choose(&view, d))
         });
         if pick.is_none() {
             self.bots.remove(&seat);
         }
-        let count = self.session.game().decision().map_or(1, |d| d.options.len());
+        let count = self.play.session().game().decision().map_or(1, |d| d.options.len());
         let mut rng = Rng::new(number(random));
         let mut option = pick.flatten().filter(|o| *o < count).unwrap_or(count - 1);
         // If the engine fails at it, something else may work.
@@ -165,7 +223,7 @@ impl Running {
 
     fn something_to_see(&mut self) -> bool {
         let seen = self.seen;
-        let news = guard(|| self.session.update(PlayerId(0), seen));
+        let news = guard(|| self.play.update(PlayerId(0), seen));
         news.is_some_and(|u| {
             self.seen = u.seen;
             u.events.iter().any(|e| e.text.is_some())
@@ -173,7 +231,7 @@ impl Running {
     }
 
     pub fn update(&self, seat: usize, seen: usize) -> Result<Update, Trouble> {
-        let update = guard(|| self.session.update(PlayerId(seat as u8), seen));
+        let update = guard(|| self.play.update(PlayerId(seat as u8), seen));
         update.ok_or(Trouble::Lost("the rules engine failed to show the game"))
     }
 
@@ -192,15 +250,23 @@ impl Running {
 }
 
 impl Clock {
-    pub fn new(free_s: u64, reserve: Vec<u64>) -> Clock {
+    /// `reserve` is what the players have left in this game.
+    pub fn new(limits: &online_protocol::Clock, reserve: Vec<u64>) -> Clock {
         Clock {
-            free: free_s * 1000,
-            free_left: free_s * 1000,
+            free: limits.free_s * 1000,
+            full: limits.reserve_s * 1000,
+            free_left: limits.free_s * 1000,
             late: vec![0; reserve.len()],
             reserve,
             on: None,
             counted: false,
         }
+    }
+
+    fn new_game(&mut self) {
+        self.on = None;
+        self.reserve.fill(self.full);
+        self.late.fill(0);
     }
 
     pub fn stop(&mut self, now: u64) {
@@ -235,6 +301,7 @@ impl Clock {
             seat: self.on.map(|(s, _)| s),
             free_ms: c.free_left,
             reserve_ms: c.reserve,
+            sideboard_ms: None,
         }
     }
 }

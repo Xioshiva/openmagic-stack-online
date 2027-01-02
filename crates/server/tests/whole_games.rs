@@ -58,19 +58,26 @@ fn decks() -> Vec<String> {
 }
 
 fn trial(s: &Running, people: usize, bots: usize, seed: u64) -> Report {
-    let trial = Trial {
+    let change = |_: &mut Trial| {};
+    trial_of(s, people, bots, seed, change)
+}
+
+fn trial_of(s: &Running, people: usize, bots: usize, seed: u64, change: impl FnOnce(&mut Trial)) -> Report {
+    let mut trial = Trial {
         url: s.address.clone(),
         key: None,
         games: 1,
         people,
         bots,
         format: "commander".into(),
+        best_of: 1,
         decks: decks(),
         moves: 120,
         losses: 10,
         cheats: 40,
         seed,
     };
+    change(&mut trial);
     let report = run(&trial, &rules_cards::full_db()).unwrap();
     assert!(
         report.losses > 0 && report.cheats > 0 && report.compared > 0,
@@ -97,6 +104,33 @@ fn four_people_and_two_bots_in_threads() {
 #[test]
 fn six_people() {
     trial(&start(|_| {}), 6, 0, 4);
+}
+
+/// With the decks that the engine has for this format, which have sideboards.
+fn a_match() -> impl FnOnce(&mut Trial) {
+    let db = rules_cards::full_db();
+    let formats = rules_formats::formats(rules_cards::MAGIC_FORMATS, rules_cards::MAGIC_POOLS).unwrap();
+    let modern = formats.iter().find(|f| f.id == "modern").unwrap();
+    let decks = modern.ready_decks(rules_cards::MAGIC_DECKS, &db);
+    let decks: Vec<String> = decks.into_iter().map(|(_, list)| list.to_string()).collect();
+    move |t| {
+        (t.format, t.best_of, t.decks) = ("modern".into(), 3, decks);
+        t.moves = usize::MAX;
+        // A match can be short, and something has to happen in it.
+        t.losses = 40;
+    }
+}
+
+#[test]
+fn a_match_of_two_people() {
+    let report = trial_of(&start(|_| {}), 2, 0, 5, a_match());
+    assert!(report.games >= 2 && report.changes > 0, "{report:?}");
+}
+
+#[test]
+fn a_match_against_a_bot() {
+    let report = trial_of(&start(|_| {}), 1, 1, 6, a_match());
+    assert!(report.games >= 2, "{report:?}");
 }
 
 const SMALL: &str = "Deck\n24 Mountain\n16 Cindermaw Berserker\n20 Rushing Raider";
