@@ -37,6 +37,11 @@ windows|  3. Windows may ask once whether the program may be reached from the
 windows|     network. Say yes for private networks.
 linux|  3. If they cannot reach it, a firewall may hold port 7777 back.
 
+With the 3D table
+  The same room is open to the 3D table, Tapped Out Isle:
+  https://github.com/Xioshiva/openmagic-stack-3d-table/releases/latest
+  This package is there, too. Take both from the same version.
+
 Over the internet
   Not set up here on purpose. docs/RUNNING.md in the repository below says
   how, through a tunnel and without opening your network to everybody. That
@@ -74,7 +79,7 @@ windows|    signed. "More info", then "Run anyway".
 
 Source and license
   GNU General Public License 3 or later, see LICENSE.txt. The libraries inside
-  have their own licences, see LICENCES.txt.
+  have their own licences, see LICENCES.txt and the files beside it.
   Server and bot: https://github.com/Xioshiva/openmagic-stack-online
                   commit SERVER_COMMIT
   Page:           https://github.com/Xioshiva/openmagic-stack-web
