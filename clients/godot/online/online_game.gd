@@ -193,7 +193,8 @@ func wishes() -> Dictionary:
 func payment(option: int) -> Dictionary:
 	if not client.can("payment"):
 		return {}
-	return _payment_in(await client.ask(_payment_request(option).merged({"game": number})))
+	var out := _payment_in(await client.ask(_payment_request(option).merged({"game": number})))
+	return out if out.get("objects", []).all(func(id: Variant) -> bool: return id is int) else {}
 
 
 ## Older servers pass no feelings on.
@@ -362,7 +363,7 @@ func _patience() -> float:
 	if _news.size() >= FAR_BEHIND:
 		return 0
 	var ours: bool = clock().get("seat", -1) == seat
-	return settings.delay * (1.0 + hold) / (1 + _news.size()) * (0.3 if ours else 1.0)
+	return _pace() / (1 + _news.size()) * (0.3 if ours else 1.0)
 
 
 ## Goes on until the player has to decide or the game is over.
@@ -456,6 +457,17 @@ func confirm_fight() -> void:
 		else:
 			fight.note = Wording.unfinished(self, left_out, again)
 	await run()
+
+
+## The answer takes a moment. Until then, and with an older server, nothing is foreseen.
+func _ask_outcome(request: Dictionary) -> void:
+	if not client.can("foresee_fight"):
+		return
+	var about := _foreseen
+	var answer := await client.ask(request.merged({"game": number}))
+	if answer.type == "fight_foreseen" and not closed and is_same(about, _foreseen):
+		outcome = answer
+		changed.emit([])
 
 
 func float_all() -> void:

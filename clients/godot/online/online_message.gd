@@ -133,6 +133,18 @@ static func is_update(from: Dictionary) -> bool:
 	return from.decision == null or _is_decision(from.decision)
 
 
+## How a fight would end, as TableGame.outcome has it, whatever came.
+static func outcome_of(from: Dictionary) -> Dictionary:
+	var is_number := func(one: Variant) -> bool: return one is int
+	var out := {"type": "fight_foreseen", "id": from.get("id"), "unsure": is_on(from, "unsure"), "players": []}
+	for field: String in ["gone", "may_go", "at_risk"]:
+		out[field] = list(from, field).filter(is_number)
+	for one: Variant in list(from, "players"):
+		if one is Dictionary and ["player", "damage", "life", "poison"].all(func(field: String) -> bool: return one.get(field) is int):
+			out.players.append({"player": one.player, "damage": one.damage, "life": one.life, "poison": one.poison, "lost": is_on(one, "lost")})
+	return out
+
+
 ## Where a match stands, or null for a single game. `next` is only there between two games.
 static func _match_of(from: Dictionary, players: int) -> Variant:
 	var wins := list(from, "wins")
