@@ -20,18 +20,23 @@ The names of a few buttons may look different.
      "None" under "Install Link", and save.
   4. Page "Bot": switch "Public Bot" off, and save. Leave "Requires OAuth2 Code
      Grant" and the three switches under "Privileged Gateway Intents" off.
-  5. Same page: click "Reset Token" and copy the token. Open Notepad, paste it,
-     and save it in this folder as token.txt, with nothing else in it.
+windows|  5. Same page: click "Reset Token" and copy the token. Open Notepad, paste it,
+windows|     and save it in this folder as token.txt, with nothing else in it.
+linux|  5. Same page: click "Reset Token" and copy the token. Open a text editor,
+linux|     paste it, and save it in this folder as token.txt, with nothing else in it.
      The token is a password. Send it to nobody, also not to us. If somebody
      has seen it, click "Reset Token" again.
-  6. Start the game server, and then "Start Discord bot.cmd". It says that it
-     has signed in, and shows a long address. Open that in your browser, choose
+windows|  6. Start the game server, and then "Start Discord bot.cmd". It says that it
+windows|     has signed in, and shows a long address. Open that in your browser, choose
+linux|  6. Start the game server, and then ./start-discord-bot.sh. It says that it
+linux|     has signed in, and shows a long address. Open that in your browser, choose
      your Discord server, and confirm. That was the invitation.
 
 
 Each time you play
 ------------------
-  1. Start the game server, and then "Start Discord bot.cmd". Leave both
+windows|  1. Start the game server, and then "Start Discord bot.cmd". Leave both
+linux|  1. Start the game server, and then ./start-discord-bot.sh. Leave both
      windows open.
   2. Everybody joins the voice channel on Discord and the room in the game.
      Tell your friends about the bot first, see below.
@@ -74,6 +79,6 @@ If it does not work
 
 This bot has passed its tests with the real game server and with an imitation of
 Discord. It has never met Discord itself, so the first time is a test for it.
-Please tell us what the black window says if something goes wrong.
+Please tell us what the window of the bot says if something goes wrong.
 
 More: https://github.com/Xioshiva/openmagic-stack-online/tree/main/discord
