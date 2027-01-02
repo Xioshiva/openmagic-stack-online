@@ -235,7 +235,9 @@ impl Bot {
             (room, key) = both;
         }
         match room.is_empty() {
-            true => Err("Which room? Copy the voice key with the button in the game: then the room is in it.".into()),
+            true => Err("What you pasted has no room in it. In the room of the game, its host clicks \"Copy the key for Discord\", \
+                 or \"Key for Discord\" and \"Copy\" in the browser. Paste all of that into `key`."
+                .into()),
             false => Ok(Place { url, room, key }),
         }
     }
