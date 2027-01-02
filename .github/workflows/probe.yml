@@ -1,0 +1,17 @@
+# For one try only: how closing a window reaches a program on this machine.
+name: Probe
+on:
+  pull_request:
+    paths: [.github/workflows/probe.yml]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - run: rustup default stable
+      - run: cargo build --locked -p online-server
+      - shell: powershell
+        run: ./.github/workflows/probe.ps1
