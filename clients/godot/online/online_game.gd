@@ -239,7 +239,7 @@ func _begin_anew(went_back: bool) -> void:
 	table_turn = 0
 	_had_turn.clear()
 	for one in tally:
-		one.merge({"spells": 0, "damage": 0, "out": ""}, true)
+		one.merge({"spells": 0, "damage": 0, "mulligans": 0, "out": ""}, true)
 
 
 func _on_room_changed(_room: Dictionary) -> void:
