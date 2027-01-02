@@ -9,6 +9,8 @@ var _decks := ""
 var _only: PackedStringArray = []
 var _port := 7800
 var _running: Array[int] = []
+## What the server said about the future: {payments, fights}, while a test wants to know.
+var _ahead := {}
 
 
 func run(arguments: PackedStringArray) -> void:
@@ -110,11 +112,15 @@ func _play(game: OnlineGame, until_when := Callable()) -> void:
 			await _fight(game, step)
 		else:
 			var lands := options.filter(func(o: Dictionary) -> bool: return TableGame.choice_of(o) == "play_land")
-			await game.choose(lands[0] if lands else options[(step * PICK) % options.size()])
+			var wanted: Dictionary = lands[0] if lands else options[(step * PICK) % options.size()]
+			if _ahead and TableGame.choice_of(wanted) == "cast":
+				await _look_at_payment(game, wanted)
+			await game.choose(wanted)
 		# A test may have cut the line just now. The game has to go on once it is back, see above.
 		var away := game.closed or game.client.status == OnlineClient.Status.RETURNING
 		check(game.problem == "" or away or until_when and until_when.call(), "%d: %s" % [game.seat, game.problem])
 		step += 1
+
 
 func _fight(game: OnlineGame, step: int) -> void:
 	game.fight.pick_rest()
@@ -122,10 +128,22 @@ func _fight(game: OnlineGame, step: int) -> void:
 		var whom := game.fight.targets_of(game.fight.picked[0])
 		step += 1
 		game.fight.aim(whom[step % whom.size()], game.fight.picked[0])
+	if _ahead and game.fight.size():
+		game.foresee()
+		if await until(func() -> bool: return not game.outcome.is_empty(), "how the fight would end"):
+			_ahead.fights += 1
+			check(game.outcome.players.all(func(one: Dictionary) -> bool: return one.life < 21 and not one.lost) and not game.outcome.unsure, "what is foreseen: %s" % game.outcome)
 	await game.confirm_fight()
 	if game.my_turn_to_choose() and game.fight.note:
 		var ends: Array = game.state.decision.options.filter(func(o: Dictionary) -> bool: return TableGame.choice_of(o) == "done")
 		await game.choose(ends[0] if ends else game.state.decision.options[0])
+
+
+## What would be tapped is there, and upright.
+func _look_at_payment(game: OnlineGame, option: Dictionary) -> void:
+	var would := await game.payment(option.index)
+	_ahead.payments += 1
+	check(would and would.objects and would.objects.all(func(id: int) -> bool: return game.permanent(id) and not game.permanent(id).tapped), "what %s costs: %s" % [option.text, would])
 
 
 ## Lets all of them play at the same time. When one of them stops, the others may still wait for what it does next.
@@ -509,6 +527,7 @@ func _fights_on_the_table() -> void:
 	var players := await _room(["Ann", "Ben"], {"format": "open", "seats": 2, "pace_ms": 0}, ["26 Plains\n34 Standing Troops"])
 	var games := await _begin(players)
 	var most := [0, 0]
+	_ahead = {"payments": 0, "fights": 0}
 	for game in games:
 		game.changed.connect(func(events: Array) -> void:
 			# The server may be past the fight already when it tells of it.
@@ -517,6 +536,8 @@ func _fights_on_the_table() -> void:
 	# Until it happened, however the cards fall.
 	await _play_together(games, func() -> bool: return games[0].table_turn > 5 and most[0] > 1 and most[1] > 0)
 	check(most[0] > 1 and most[1] > 0, "attackers at once, and blocks: %s" % [most])
+	check(_ahead.payments > 0 and _ahead.fights > 0, "the server told what would be: %s" % _ahead)
+	_ahead = {}
 	_end(players, games)
 
 
