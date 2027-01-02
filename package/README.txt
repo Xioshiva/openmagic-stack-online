@@ -51,6 +51,9 @@ Formats and decks
     four without lists of banned cards. Each has ready-made decks.
   - For a deck of your own, choose "My own list" in the room and paste it, as
     Moxfield, Archidekt, MTGTop8, Arena and others write it.
+  - Two players can play a best of three ("Match" in the room), and change
+    their decks between the games. Both need the web page for it: the 3D
+    table cannot change decks yet.
 
 What you should know
   - It plays with all 32,620 cards that are or were allowed in Vintage.
