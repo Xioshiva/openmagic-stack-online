@@ -327,7 +327,7 @@ impl Room {
                     return self.request_of_ears(conn, id, request);
                 };
                 let leaves = request == Request::Leave {};
-                let done = self.request(seat, request);
+                let done = self.request(seat, id, request);
                 self.answer(conn, id, done);
                 if leaves {
                     self.leave(seat);
@@ -639,7 +639,7 @@ impl Room {
 
     // ---- Requests ----
 
-    fn request(&mut self, seat: usize, request: Request) -> Outcome {
+    fn request(&mut self, seat: usize, id: Option<Id>, request: Request) -> Outcome {
         match request {
             Request::Hello { .. }
             | Request::Create { .. }
@@ -682,6 +682,23 @@ impl Room {
                 self.must_be_current(revision, game)?;
                 self.decides_alone(seat)?;
                 self.act(seat, Act::TakeBack)
+            }
+            Request::Payment { revision, option, game } => {
+                self.must_be_current(revision, game)?;
+                let payment = self.running.as_ref().and_then(|r| r.payment(seat, option));
+                self.tell(seat, &Message::Payment { id, revision, payment })
+            }
+            Request::ForeseeFight { revision, plan, game } => {
+                self.must_be_current(revision, game)?;
+                if plan.len() > MAX_PLAN {
+                    return fail(
+                        ErrorCode::BadRequest,
+                        format!("a plan has at most {MAX_PLAN} creatures"),
+                    );
+                }
+                let Some(r) = &self.running else { return Ok(()) };
+                let seen = r.foresee_fight(seat, &plan)?;
+                self.tell(seat, &Message::FightForeseen { id, revision, seen })
             }
             Request::Concede {} => {
                 self.must_play()?;
@@ -1499,10 +1516,7 @@ impl Room {
                 }
             }
         }
-        if let Some(conn) = self.player(seat).link.as_ref().map(|l| l.conn) {
-            self.send(conn, &Message::Cards { cards });
-        }
-        Ok(())
+        self.tell(seat, &Message::Cards { cards })
     }
 
     // ---- Sending ----
@@ -1510,6 +1524,14 @@ impl Room {
     fn send(&mut self, conn: Conn, message: &Message) {
         let text = message.to_json();
         self.out.push(Output::Send { conn, text });
+    }
+
+    /// Only this player hears it, if they are connected.
+    fn tell(&mut self, seat: usize, message: &Message) -> Outcome {
+        if let Some(conn) = self.player(seat).link.as_ref().map(|l| l.conn) {
+            self.send(conn, message);
+        }
+        Ok(())
     }
 
     fn answer(&mut self, conn: Conn, id: Option<Id>, done: Outcome) {

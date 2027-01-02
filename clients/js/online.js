@@ -87,6 +87,8 @@ const shapes = {
   cards: m => isObject(m.cards),
   record: m => isObject(m.record),
   voice_key: m => isText(m.key),
+  payment: m => isNumber(m.id) && (m.payment === null || isObject(m.payment) && isList(m.payment.objects, isNumber)),
+  fight_foreseen: m => isNumber(m.id) && [m.gone, m.may_go, m.at_risk].every(ids => isList(ids, isNumber)) && isList(m.players, isObject),
   bye: m => isText(m.code) && isText(m.message),
 }
 
@@ -467,6 +469,11 @@ export class Online {
       // What was asked for comes before its "done", and the server answers in order.
       case 'cards': case 'record': case 'voice_key': {
         const request = [...this.pending.values()].find(r => r.type === type && !r.answer)
+        if (request) request.answer = m
+        return
+      }
+      case 'payment': case 'fight_foreseen': {
+        const request = this.pending.get(m.id)
         if (request) request.answer = m
         return
       }

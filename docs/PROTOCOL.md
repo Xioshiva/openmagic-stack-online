@@ -68,6 +68,8 @@ During a game:
 | `sideboard` | Between two games of a match: with which deck you play the next one, see [Matches](#matches) |
 | `look` | Send me the game again, with the events after the first `seen` (and `game`, as in `resume`) |
 | `prefs` | What the server may answer for you, see below |
+| `payment` | What would be tapped for this `option`, see [Looking ahead](#looking-ahead) |
+| `foresee_fight` | How would this fight end, see [Looking ahead](#looking-ahead) |
 | `next_card`, `show_hand` | After a game, see [After a game](#after-a-game) |
 | `stand_in` | A bot decides for `seat` from now on: `bot` is its name, or `null` to stop that. Everybody can do it for their own seat. The host can do it for players who are not connected, or who have kept everybody waiting for two minutes, also between two games. Whoever comes back with `resume` decides for themselves again |
 
@@ -89,7 +91,7 @@ At any time in a room:
 
 | Message | Meaning |
 |---|---|
-| `welcome` | `protocol`, `server` (its version), `formats` (as the engine's `formats()`: with the real cards also Standard, Modern, Brawl and so on, each with its banned cards), `bots`, `cards` (how many it knows), `card_set` (`all` with the real cards, `starter` with only the engine's own), `key_needed` (for making rooms), `can` (what it understands that older servers do not: `emote`, and `after` for `next_card` and `show_hand`; missing if it can do nothing of that) |
+| `welcome` | `protocol`, `server` (its version), `formats` (as the engine's `formats()`: with the real cards also Standard, Modern, Brawl and so on, each with its banned cards), `bots`, `cards` (how many it knows), `card_set` (`all` with the real cards, `starter` with only the engine's own), `key_needed` (for making rooms), `can` (what it understands that older servers do not: `emote`, `after` for `next_card` and `show_hand`, `payment`, `foresee_fight`; missing if it can do nothing of that) |
 | `seated` | You have a seat: `room`, `seat`, `token`. Keep the token and show it to nobody. With it, `resume` gets you back |
 | `room` | The room as it is now, see below. Comes after every change |
 | `update` | The game as you see it. Comes after every change, and is the whole state, not a difference |
@@ -98,6 +100,7 @@ At any time in a room:
 | `emoted` | `seat` shows a feeling: `emote`. Everybody gets it, also whoever sent it, and nobody gets it later |
 | `voice` | `seat` speaks this loud now: `level` from 0 to 1. About yourself only if a program with `attach` said it |
 | `voice_key` | `key`: the answer to `voice_key` |
+| `payment`, `fight_foreseen` | The answers to `payment` and `foresee_fight`, with the `id` of the request |
 | `signal` | `from`, `data`: what the client in that seat sent you |
 | `cards` | `cards`: definitions by number, as text. Numbers that do not exist are missing |
 | `record` | `record`: see SESSION.md |
@@ -204,6 +207,25 @@ not know. These are the ones that our own clients show:
 
 Show them next to the player, as a picture or as your own words for them. Let your player mute others: that is up to the client, and nobody has to know about it.
 
+## Looking ahead
+
+Two questions that change nothing. Only you get the answer, with the `id` of your request, and then `done`. Both take the
+`revision` that you are looking at, and perhaps `game`. They can come as often as the player points somewhere, so ask only when
+what you would ask about changed.
+
+- `{"type": "payment", "id": 8, "revision": 12, "option": 3}` asks what automatic payment would use for this option, or, without
+  `option`, for what you are casting right now: `{"type": "payment", "id": 8, "revision": 12, "payment": {"objects": [41, 42], "cost": "{1}{R}",
+  "life": 0}}`. `payment` is `null` if there is nothing to pay, or nobody can tell. It is about the question that you are asked,
+  so everybody else gets `null`.
+- `{"type": "foresee_fight", "id": 9, "revision": 12, "plan": [{"creature": 31, "against": {"player": 1}}]}` asks how the fight ends if
+  everybody passes from now on. The `plan` is for whoever is asked for attackers or blockers, and holds up to 1,000 of them. It is left out for the fight
+  as it stands. The answer is `{"type": "fight_foreseen", "id": 9, "revision": 12, "gone": [44], "may_go": [], "at_risk": [31], "players": [{"player": 1,
+  "damage": 3, "life": 17, "poison": 0, "lost": false}], "unsure": false}`, or the error `illegal`. What you cannot see is guessed, so
+  the answer tells nothing about it.
+
+What the fields mean is in the engine's [SESSION.md](https://github.com/Xioshiva/openmagic-stack/blob/main/docs/SESSION.md), under "What
+will be tapped" and "How a fight would end".
+
 ## After a game
 
 Once `view.result` is set, also between two games of a match, every update has `after`, with an entry for each seat. `{"type": "next_card"}` turns up the next card
@@ -270,6 +292,6 @@ become about eight times smaller. Browsers read them with `DecompressionStream('
 
 ## Limits
 
-50 requests a second and up to 150 at once, where `cards`, `record`, `signal`, `next_card` and `show_hand` count as 5, and `deck`, `bot` and `sideboard` as 10. Chat is six lines at once and one more every two seconds, and emotes are three at once and one more every four seconds; `signal` passes on 64 KB at once and 4 KB more every second. From one address, 20 new rooms or wrong codes, tokens and keys at once, and 15 more every minute. A client that reads nothing for 30
+50 requests a second and up to 150 at once, where `cards`, `record`, `signal`, `next_card` and `show_hand` count as 5, `payment` and `foresee_fight` as 2, and `deck`, `bot` and `sideboard` as 10. Chat is six lines at once and one more every two seconds, and emotes are three at once and one more every four seconds; `signal` passes on 64 KB at once and 4 KB more every second. From one address, 20 new rooms or wrong codes, tokens and keys at once, and 15 more every minute. A client that reads nothing for 30
 seconds or never answers a WebSocket ping is disconnected. Its seat stays, and `resume` gets it back. A room
 without anybody in it is closed after five minutes. If the server keeps rooms on its disk, `resume` opens it again, for 30 days.

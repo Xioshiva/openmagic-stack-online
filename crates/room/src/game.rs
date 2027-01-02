@@ -6,10 +6,10 @@
 use crate::{Cards, Random};
 use online_protocol::{ClockView, ErrorCode, Failure, Prefs};
 use rules_bots::Agent;
-use rules_core::{Choice, DecisionKind, PlayerId, Rng};
+use rules_core::{AutoPayment, Choice, DecisionKind, Foreseen, PlayerId, Rng};
 use rules_formats::DeckRules;
 use rules_formats::Format;
-use rules_session::{DeckLists, Match, Record, Seat, Update};
+use rules_session::{DeckLists, Fight, Match, Record, Seat, Update};
 use std::collections::BTreeMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
@@ -147,6 +147,21 @@ impl Running {
     /// to be asked.
     pub fn automatic(&self, seat: usize, prefs: &Prefs) -> Option<usize> {
         guard(|| self.play.automatic(PlayerId(seat as u8), prefs)).flatten()
+    }
+
+    /// What the engine would use to pay for this option, or for what is being announced.
+    pub fn payment(&self, seat: usize, option: Option<usize>) -> Option<AutoPayment> {
+        guard(|| self.play.payment(PlayerId(seat as u8), option)).flatten()
+    }
+
+    /// How the fight would end, with what this player has in mind.
+    pub fn foresee_fight(&self, seat: usize, plan: &[Fight]) -> Result<Foreseen, Failure> {
+        let seen = guard(|| self.play.session().foresee_fight(PlayerId(seat as u8), plan));
+        match seen {
+            Some(Ok(seen)) => Ok(seen),
+            Some(Err(e)) => Err(Failure::new(e.code.into(), e.message)),
+            None => Err(Failure::new(ErrorCode::Broken, "the rules engine failed at this fight")),
+        }
     }
 
     /// What counts as the answer of somebody who has run out of time: to pass, to attack and block

@@ -14,6 +14,7 @@ does not, and where the code for it is.
 | take somebody's seat | Each seat has a token of 128 random bits that only its player gets. The server keeps its hash | `resume` |
 | bring another deck | Decks are checked when they come and again at the start, and cannot change during a game | `start` |
 | see a hand after the game | Everybody decides about their own cards. Only those of bots are for all, and only once the game is over | `look_back` |
+| learn something from what a fight or a payment would do | What the player cannot see is guessed anew before the fight is tried. Only whoever has to decide can ask about paying or have a plan | `foresee_fight` in the engine |
 | win by leaving or by waiting | Leaving concedes. The clock passes for whoever takes too long. After three times, or when the host says so after two minutes, a bot decides | `go_on`, `set_stand_in` |
 
 ## Trouble

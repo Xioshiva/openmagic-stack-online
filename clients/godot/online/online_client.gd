@@ -480,7 +480,7 @@ func _receive(message: Dictionary) -> void:
 		return
 	_clock = 0
 	match message.type:
-		"done", "error":
+		"done", "error", "payment", "fight_foreseen":
 			_answer(message)
 		"welcome":
 			if welcome and (welcome.get("server") != message.get("server") or welcome.get("cards") != message.get("cards")):

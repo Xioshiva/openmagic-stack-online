@@ -45,7 +45,7 @@ await client.ask({"type": "start"})                 # the host
   `too_fast`, and the line was not said.
 - `mute(seat)` leaves out what somebody writes and feels, also when they come back, until this player leaves the room. Nobody
   hears of it.
-- `can("emote")` and `can("after")` tell whether the server is new enough for that.
+- `can("emote")`, `can("after")`, `can("payment")` and `can("foresee_fight")` tell whether the server is new enough for that.
 
 ### The way back to the seat
 

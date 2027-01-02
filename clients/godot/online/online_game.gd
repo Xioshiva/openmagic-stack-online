@@ -189,6 +189,13 @@ func wishes() -> Dictionary:
 		"skip": {"turn": skip.turn, "step": skip.step if skip.step else null, "whatever_happens": skip.get("whatever_happens", false)} if on_the_way else null}
 
 
+## The server says what it would tap. Older ones do not know the question.
+func payment(option: int) -> Dictionary:
+	if not client.can("payment"):
+		return {}
+	return _payment_in(await client.ask(_payment_request(option).merged({"game": number})))
+
+
 ## Older servers pass no feelings on.
 func has_emotes() -> bool:
 	return client.can("emote")
